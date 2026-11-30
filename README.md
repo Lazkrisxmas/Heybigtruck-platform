@@ -1,0 +1,112 @@
+# HeyBigTruck
+
+A mobile-first web app (installable on phones) that connects **truck owners and fleets** with **truck service providers**: repair, towing, tires, parts, rental and financing. It works like Grab for job alerts, and like a hotel-booking app for search, profiles and reviews.
+
+Three sides, one sign-in. The account type decides which app opens.
+
+| Side | Signs in with | Main screens |
+|---|---|---|
+| Customer (truck owner, fleet, driver) | US mobile number + 6-digit text code, every time | Home · Search (list/map, filters) · Provider profile · Request help · My requests · Messages · Account |
+| Provider (shop, mobile mechanic, tow, tires, parts, rental, dealer, lender) | Email + password, plus a text code on any new device | Home · Requests (live alerts with countdown) · Jobs · Messages · Profile · Plan & billing · Team · Reviews |
+| HeyBigTruck admin (Owner, Operations, Support, Finance) | Email + password, plus a code on any new device | Overview · Requests · Providers · Customers · Reports · Reviews · Plans & pricing · Staff · Audit log · Settings |
+
+## How a request works
+
+1. A customer posts a request. **Quick request** alerts every matching nearby provider; the first to accept gets the job. **Request this provider** goes to one provider and can be turned into a quick request if they don't accept in time.
+2. Urgent (roadside) requests give providers **10 minutes** to accept; planned requests give **24 hours**. Unaccepted requests expire automatically.
+3. Plan tier sets who hears first: Premium at once, Pro after a short delay, Basic after that (delays are editable in Admin → Plans & pricing).
+4. Before accepting, providers see the job, the distance and a rough area only. **The customer's phone and exact location unlock only for the provider who accepts.**
+5. The provider updates the status (on the way, in progress, done), can call the customer, chat, get directions, and report a fake request. There are no refunds; admin can block the phone number.
+6. The provider sends a **quote** in the app. The customer sees the **all-in total first**, then the provider's price, the HeyBigTruck platform service fee and any discount, and **approves and pays in the app**. A job can only be marked done after it is paid in the app.
+7. After a job is done, the customer can leave one review (speed, price, quality, communication).
+
+### Discounts and platform fee (admin only)
+- **Discounts** (Admin → Discounts): set by Finance or Operations, shown to customers, **paid by the provider** (taken off the payout). Provider promos apply to that provider's customers; customer discounts (e.g. fleet rates) apply only with providers whose **Customer discounts** box is ticked (Admin → Providers). Providers see every discount before accepting and on each quote.
+- **Markup and flat fee** (Admin → Markup & fees, Finance or Owner only): a % of the provider's quote **before** any discount, plus an optional flat fee, shown to customers as one "HeyBigTruck platform service fee" line. Most specific rule wins: provider, then service, then everyone. Demo default: 8% + $15, financing 0%.
+- Example: $500 quote, 10% provider discount, 8% + $15 → customer pays $505, provider receives $450, HeyBigTruck keeps $55.
+- Every quote freezes its price, so later admin changes never alter a quote already sent. All changes are in the audit log.
+
+Providers pay a **monthly subscription** (no per-lead fees). Demo prices: Basic $100, Pro $250, Premium $450. Final prices aren't set; change them in Admin → Plans & pricing. Card payments (Stripe) are not connected yet: in the demo, job payments are simulated (test card, no charge, no card data stored); the live app refuses job payments until Stripe is connected.
+
+## Run it in Replit
+
+1. Create a Repl from this repository (Import from GitHub).
+2. Add a PostgreSQL database in the Repl (Tools → Database). Replit sets `DATABASE_URL`.
+3. In Secrets, add `APP_ENV=demo` and `DEMO_MODE=true`.
+4. Press **Run**. The app creates its tables, loads the demo data on first start and opens on port 5000.
+
+Sign in with the **Sign in as (demo)** picker, or create your own customer account with any US-format number; the code shows on screen in demo mode. Staff demo password: `DemoTruck2026!` (e.g. `owner@heybigtruck.example`, `ops@heybigtruck.example`, `owner1@provider.example`).
+
+Admin → Settings → **Reset demo data** reloads the sample data (Owner only).
+
+## Run it anywhere else
+
+```
+npm install
+cp .env.example .env   # set DATABASE_URL
+npm run dev            # http://localhost:5000
+npm run build && npm start   # production
+```
+
+## Demo vs live
+
+* `APP_ENV=demo` + `DEMO_MODE=true`: sample data, demo picker, codes shown on screen, orange DEMO strip.
+* `APP_ENV=live`: no sample data, no demo picker, codes are texted. The server **refuses to start** if `DEMO_MODE=true` with `APP_ENV=live`. Texting needs `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`.
+
+## Security built in
+
+* Sessions in httpOnly, SameSite cookies; session tokens stored hashed; passwords hashed with bcrypt.
+* One-time codes: 6 digits, 10-minute expiry, locked after 5 wrong tries, single use.
+* Every API route checks the account type and role on the server. Customers only see their own requests; providers only see their own jobs.
+* Anti-CSRF header and same-origin check on every state-changing call; strict security headers (CSP, no sniffing, referrer policy).
+* Rate limits on sign-in, code entry, request posting and the whole API.
+* Uploads: JPG, PNG, WEBP or PDF only (checked by file content), 5 MB max, private unless it's a public profile photo.
+* Blocked phone numbers can't sign up; blocking signs the customer out everywhere.
+* Admin actions are written to the audit log.
+
+## Tests
+
+```
+DATABASE_URL=postgres://.../heybigtruck_test npm test
+```
+
+20 tests cover sign-in codes, role access, hidden phone/location before accept, the accept race (two providers at once: exactly one wins), expiry, tier alert order, reviews, uploads, blocking and the live-mode safety lock.
+
+## Brand
+
+Placeholder until the brand kit arrives. Name, colors and support email live in `shared/brand.ts`; the icon is `client/public/icon.svg`.
+
+## Trust, safety and the attack lab (F1–F9, approved 2026-11-29)
+
+| Feature | Who sees it | Who controls it |
+|---|---|---|
+| F1 Feature switches: in-app payment, discounts, markup; safety limits | Everyone is affected | Admin → Settings (money switches: Owner/Finance; limits: Owner/Operations). Audited. |
+| F2 Live tracking + ETA while "on the way" | Customer | Provider (share toggle on the job). Cleared on arrival. |
+| F3 Guided intake (tap symptoms) + "bringing these parts/tools" | Provider sees intake; customer sees the list | Customer / provider |
+| F4 Chat photos, quick replies, read receipts, off-app flag | Both sides; staff see the reason | Automatic. Admin → Flags |
+| F5 Per-truck/equipment verification: live capture code, upload time, GPS, photo hash, VIN/plate clash, roadworthiness checklist; docs with insurance expiry; 180-day re-check | Public profile shows only approved items | Provider → Trucks & equipment; Admin → Verification (Owner/Operations) |
+| F6 Arrival photo + "does it match the profile?" | Customer answers; "No" goes to Admin → Verification | Provider (required when driving to the truck) |
+| F7 Trust score (ratings for truck condition + honesty 40%, arrival matches 30%, verification 30%) | Search, profile, provider home | Computed |
+| F8 Book again, saved providers, job history, receipts | Customer | Customer |
+| F9 5 codes per phone per hour; sign-in answer never reveals if a number has an account; staff always need a code (12 h sessions); new accounts max 2 active requests; pin vs phone GPS flag; exact location and phone hidden after the job | — | Automatic; limits in Settings |
+
+**Attack lab** (Admin → Attack lab, demo app only, Owner/Operations): five scenarios (overseas data theft, competitor fake-booking flood, traffic flood, payment tampering, verification dodging), 52 checks against a private copy of the API with throw-away LAB accounts that are deleted after each run. Results are kept in `lab_runs`. The test suite runs all five.
+
+## Stress-test fixes S1-S12 (2026-11-29)
+
+From the 50-scenario stress test. Every signal lands in **Admin > Risk** with points; nothing blocks a job already under way.
+
+| # | What | Where |
+| --- | --- | --- |
+| S1 | Chat catches spelled/spaced numbers, look-alike app names (venm0, z3lle), social handles | `server/lib/offapp.ts` |
+| S2 | Outside links greyed and not clickable; look-alike HeyBigTruck links flagged as phishing | `offapp.ts`, `ChatBody` in `ui.tsx` |
+| S3 | Live-location jumps above `gps_max_mph` ignored; 2+ jumps flagged | `POST /provider/jobs/:id/location` |
+| S4 | Distance from the pin at "Arrived" shown to customer, flagged over `arrival_max_miles` | `POST /provider/jobs/:id/arrive` |
+| S5 | Same USDOT on two businesses holds both until staff approve documents | `PUT /provider/business`, accept |
+| S6 | Cancel reason required once the provider is on the way; repeat late cancels cap the customer at 1; trip fee switch (off) | `POST /customer/requests/:id/cancel` |
+| S7 | Warning when a quote is `price_jump_percent` above the first; customer "Report a problem" | quotes, `POST /customer/requests/:id/report` |
+| S8 | "Staff never ask for your code" on code screen, SMS text and chat | `SignIn.tsx`, `otp.ts`, chat |
+| S9 | Hashed sign-in footprints; same phone/device/connection on both sides of a job, or reuse of a blocked device, flagged | `recordSignals`, `linkCheck`, `checkReuse` |
+| S10 | Risk score 0-100 from open flags; watch-only by default; enforce (Owner): 70+ holds payout, 85+ blocks new requests/accepts; holds auto-release after `payout_hold_max_hours` | `server/lib/risk.ts`, Admin > Risk |
+| S11 | Lab scenarios: offapp_evasion, phishing_link, gps_spoof, price_hostage, chameleon; 50-scenario coverage table | `server/lib/lab.ts`, `COVERAGE` in `shared/constants.ts` |
+| S12 | Provider replies once to a review; admin hide needs a reason | `POST /provider/reviews/:id/reply` |

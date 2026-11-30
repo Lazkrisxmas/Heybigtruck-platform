@@ -1,0 +1,17 @@
+run = "sh -c 'test -d node_modules || npm install; npm run dev'"
+modules = ["nodejs-22", "postgresql-16"]
+
+# Demo app: sample data, demo sign-in picker, codes shown on screen, no real texts or charges.
+[env]
+APP_ENV = "demo"
+DEMO_MODE = "true"
+PORT = "5000"
+
+[deployment]
+build = ["sh", "-c", "npm ci && npm run build"]
+run = ["sh", "-c", "npm start"]
+deploymentTarget = "cloudrun"
+
+[[ports]]
+localPort = 5000
+externalPort = 80
