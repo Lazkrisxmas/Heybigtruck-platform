@@ -110,3 +110,9 @@ From the 50-scenario stress test. Every signal lands in **Admin > Risk** with po
 | S10 | Risk score 0-100 from open flags; watch-only by default; enforce (Owner): 70+ holds payout, 85+ blocks new requests/accepts; holds auto-release after `payout_hold_max_hours` | `server/lib/risk.ts`, Admin > Risk |
 | S11 | Lab scenarios: offapp_evasion, phishing_link, gps_spoof, price_hostage, chameleon; 50-scenario coverage table | `server/lib/lab.ts`, `COVERAGE` in `shared/constants.ts` |
 | S12 | Provider replies once to a review; admin hide needs a reason | `POST /provider/reviews/:id/reply` |
+
+## Demo link (D1-D3)
+
+- **D1 password screen:** set the `DEMO_PASSWORD` secret. Every page and API call is locked until the password is typed once per device (cookie lasts 90 days; changing the password locks everyone out again). A published demo (`NODE_ENV=production` with `DEMO_MODE=true`) refuses to start without it, because the demo picker includes the Owner admin.
+- **D2 publish:** Replit Deploy uses the `[deployment]` block in `.replit` (`npm ci && npm run build`, then `npm start`).
+- **D3 install:** Android/desktop Chrome show an "Install" button; iPhone shows "Share, then Add to Home Screen". PNG icons are in `client/public`.

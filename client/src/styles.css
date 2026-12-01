@@ -25,6 +25,11 @@ p { margin: .25rem 0 .75rem; }
 @media (min-width: 900px) { .hide-sm { display: initial; } .hide-lg { display: none !important; } }
 
 /* App frame */
+.install-bar { display: flex; align-items: center; gap: .6rem; background: #0F172A; color: #fff; padding: .55rem max(.9rem, env(safe-area-inset-left)); font-size: .9rem; }
+.install-bar img { border-radius: 8px; flex: none; }
+.install-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.install-text span { color: #CBD5E1; }
+.install-bar .install-x { color: #fff; font-weight: 500; white-space: nowrap; }
 .demo-strip { background: #EA580C; color: #fff; text-align: center; font-size: .78rem; font-weight: 700; padding: 3px 8px; letter-spacing: .04em; position: sticky; top: 0; z-index: 50; }
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: .7rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 40; }
 .demo-on .topbar { top: 22px; }

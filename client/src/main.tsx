@@ -1,4 +1,5 @@
 import { StrictMode, type ReactNode } from "react";
+import { InstallPrompt } from "./components/InstallPrompt";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import "./styles.css";
@@ -154,6 +155,7 @@ function Root() {
   if (!ready) return <div className="auth-wrap"><Loading /></div>;
   return <div className={config.demoMode ? "demo-on" : ""}>
     <DemoStrip />
+    <InstallPrompt />
     {!me ? <Routes>
       <Route path="/signin" element={<SignIn />} />
       <Route path="/join" element={<ProviderSignup />} />

@@ -13,8 +13,9 @@ import { sharedRouter } from "./routes/shared.ts";
 import { pool } from "./db.ts";
 import { connectionCount } from "./lib/realtime.ts";
 import { getSettings } from "./lib/settings.ts";
+import { demoGate } from "./lib/gate.ts";
 
-export function createApp(opts: { apiLimit?: number } = {}) {
+export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {}) {
   const app = express();
   app.set("trust proxy", 1); // Replit / Cloudflare sit in front
   app.disable("x-powered-by");
@@ -34,6 +35,8 @@ export function createApp(opts: { apiLimit?: number } = {}) {
   }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
+  // D1: demo password screen in front of everything (off when DEMO_PASSWORD is empty).
+  app.use(demoGate(opts.demoPassword ?? process.env.DEMO_PASSWORD));
 
   app.get("/api/health", async (_req, res) => {
     const t = Date.now();

@@ -702,3 +702,27 @@ test("S5 + S12: duplicate USDOT holds both businesses; providers reply once to r
     await ops.post(`/api/admin/reviews/${rv.id}/hide`).set(H).send({ hidden: false }).expect(200);
   }
 });
+
+test("D1 demo password screen guards pages and the API", async () => {
+  const gated = createApp({ demoPassword: "Tow-Test-42" });
+  // Locked: pages show the password screen, the API refuses, health stays open for the host's checks.
+  const page = await request(gated).get("/admin").expect(200);
+  assert.match(page.text, /Enter the demo password/);
+  const api = await request(gated).get("/api/auth/demo-users").expect(401);
+  assert.equal(api.body.code, "demo_locked");
+  await request(gated).get("/api/health").expect(200);
+  // Wrong password: refused, no cookie.
+  const bad = await request(gated).post("/gate").type("form").send({ password: "nope", next: "/admin" }).expect(401);
+  assert.equal(bad.headers["set-cookie"], undefined);
+  // Right password: cookie, redirect back, then everything opens.
+  const ok = await request(gated).post("/gate").type("form").send({ password: "Tow-Test-42", next: "/admin" }).expect(303);
+  assert.equal(ok.headers.location, "/admin");
+  const cookie = ok.headers["set-cookie"];
+  assert.match(String(cookie), /hbt_gate=.*HttpOnly/i);
+  await request(gated).get("/api/auth/demo-users").set("Cookie", cookie).expect(200);
+  // No open redirect to another site.
+  const evil = await request(gated).post("/gate").type("form").send({ password: "Tow-Test-42", next: "//evil.example" }).expect(303);
+  assert.equal(evil.headers.location, "/");
+  // A forged cookie doesn't work.
+  await request(gated).get("/api/auth/demo-users").set("Cookie", "hbt_gate=" + "a".repeat(64)).expect(401);
+});

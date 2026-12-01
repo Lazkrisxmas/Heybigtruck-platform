@@ -13,6 +13,10 @@ import { one } from "./db.ts";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 async function main() {
+  if (config.isProd && config.demoMode && !process.env.DEMO_PASSWORD) {
+    // Safety lock: a published demo shows the sign-in picker (including the Owner admin), so it must sit behind a password.
+    throw new Error("Set the DEMO_PASSWORD secret before publishing the demo app. Refusing to start.");
+  }
   await migrate();
   if (config.appEnv === "demo") {
     const any = await one("SELECT 1 FROM users LIMIT 1");
