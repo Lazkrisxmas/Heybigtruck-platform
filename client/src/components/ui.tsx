@@ -5,12 +5,13 @@ import { QUICK_REPLIES, REQUEST_STATUS_LABEL, SERVICES } from "../../../shared/c
 import { post, uploadFile, usd, when } from "../api";
 import { useApi, useNow } from "../hooks";
 import { useAuth } from "../auth";
+import { brand } from "../../../shared/brand";
 
 export const SERVICE_ICON: Record<string, string> = { repair: "🔧", towing: "🚛", tires: "🛞", parts: "⚙️", rental: "🔑", financing: "💵" };
 export const serviceLabel = (id: string) => SERVICES.find((s) => s.id === id)?.label ?? id;
 
 export function Wordmark() {
-  return <span className="wordmark"><img src="/icon.svg" width={26} height={26} alt="" /><span>Hey<b>Big</b>Truck</span></span>;
+  return <span className="wordmark"><img className="logo" src={brand.logo.onLight} alt="HeyBigTruck" /></span>;
 }
 
 export function Loading({ rows = 3 }: { rows?: number }) {
@@ -88,8 +89,8 @@ export function MapView({ pins, tall, center }: { pins: Pin[]; tall?: boolean; c
     <MapContainer center={center ?? pts[0] ?? [32.7767, -96.797]} zoom={11} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
       <TileLayer attribution='&copy; OpenStreetMap contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
       {pins.map((p, i) => <span key={i}>
-        {p.radiusMiles && <Circle center={[p.lat, p.lng]} radius={p.radiusMiles * 1609} pathOptions={{ color: p.color ?? "#E8590C", weight: 1, fillOpacity: .06 }} />}
-        <CircleMarker center={[p.lat, p.lng]} radius={9} pathOptions={{ color: "#fff", weight: 2, fillColor: p.color ?? "#E8590C", fillOpacity: 1 }}
+        {p.radiusMiles && <Circle center={[p.lat, p.lng]} radius={p.radiusMiles * 1609} pathOptions={{ color: p.color ?? brand.colors.accent, weight: 1, fillOpacity: .06 }} />}
+        <CircleMarker center={[p.lat, p.lng]} radius={9} pathOptions={{ color: "#fff", weight: 2, fillColor: p.color ?? brand.colors.accent, fillOpacity: 1 }}
           eventHandlers={p.onClick ? { click: p.onClick } : undefined}>{p.label && <Popup>{p.label}</Popup>}</CircleMarker></span>)}
       <Fit points={pts} />
     </MapContainer></div>;
@@ -103,8 +104,8 @@ export function PinPicker({ lat, lng, onChange, radiusMiles }: { lat: number; ln
   return <div className="map">
     <MapContainer center={[lat, lng]} zoom={radiusMiles ? 9 : 12} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
       <TileLayer attribution='&copy; OpenStreetMap contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-      {radiusMiles && <Circle center={[lat, lng]} radius={radiusMiles * 1609} pathOptions={{ color: "#E8590C", weight: 1, fillOpacity: .08 }} />}
-      <CircleMarker center={[lat, lng]} radius={11} pathOptions={{ color: "#fff", weight: 3, fillColor: "#E8590C", fillOpacity: 1 }} />
+      {radiusMiles && <Circle center={[lat, lng]} radius={radiusMiles * 1609} pathOptions={{ color: brand.colors.accent, weight: 1, fillOpacity: .08 }} />}
+      <CircleMarker center={[lat, lng]} radius={11} pathOptions={{ color: "#fff", weight: 3, fillColor: brand.colors.accent, fillOpacity: 1 }} />
       <Picker onPick={onChange} /><Fit points={[[lat, lng]]} />
     </MapContainer></div>;
 }

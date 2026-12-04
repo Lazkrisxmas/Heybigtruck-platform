@@ -88,7 +88,7 @@ export function Requests() {
     <div className="chips" style={{ marginBottom: ".75rem" }}>{["all", "open", "accepted", "on_the_way", "in_progress", "done", "expired", "cancelled"].map((s) => <button key={s} className={`chip ${status === s ? "on" : ""}`} onClick={() => setStatus(s)}>{s.replace(/_/g, " ")}</button>)}</div>
     <ErrorBox error={error} retry={reload} />
     {loading ? <Loading /> : !data?.length ? <Empty title="No requests" /> : <>
-      <MapView pins={data.slice(0, 150).map((r) => ({ lat: r.lat, lng: r.lng, label: `#${r.id} ${serviceLabel(r.service)} · ${r.status}`, color: r.status === "open" ? "#B91C1C" : r.status === "done" ? "#15803D" : "#E8590C" }))} />
+      <MapView pins={data.slice(0, 150).map((r) => ({ lat: r.lat, lng: r.lng, label: `#${r.id} ${serviceLabel(r.service)} · ${r.status}`, color: r.status === "open" ? "#B91C1C" : r.status === "done" ? "#15803D" : "#F2A900" }))} />
       <div className="table-wrap" style={{ marginTop: "1rem" }}><table className="table"><thead><tr><th>#</th><th>Request</th><th>Customer</th><th>Status</th><th>Provider</th><th>Posted</th></tr></thead><tbody>
         {data.map((r) => <tr key={r.id}><td><Link to={`/admin/requests/${r.id}`}>#{r.id}</Link></td>
           <td>{serviceLabel(r.service)} · {r.truck_type}{r.urgency === "urgent" && <> <span className="badge urgent">urgent</span></>}<div className="tiny muted">{r.mode === "direct" ? "direct" : `${r.offers} alerted`} · {r.address}</div></td>

@@ -89,8 +89,8 @@ export function Search() {
     </div>
     <ErrorBox error={error} retry={reload} />
     {loading ? <Loading /> : !data?.length ? <Empty icon="🔍" title="No providers match">Try a wider distance or fewer filters.</Empty> :
-      view === "map" ? <MapView tall pins={[{ lat: loc.lat, lng: loc.lng, label: "You", color: "#1D4ED8" },
-        ...data.map((p) => ({ lat: p.lat, lng: p.lng, label: p.name, color: p.preferred ? "#1D4ED8" : "#E8590C", onClick: () => nav(`/providers/${p.id}`) }))]} />
+      view === "map" ? <MapView tall pins={[{ lat: loc.lat, lng: loc.lng, label: "You", color: "#2F6BFF" },
+        ...data.map((p) => ({ lat: p.lat, lng: p.lng, label: p.name, color: p.preferred ? "#2F6BFF" : "#F2A900", onClick: () => nav(`/providers/${p.id}`) }))]} />
       : <div className="list">{data.map((p) => <ProviderCard key={p.id} p={p} />)}</div>}
   </div>;
 }
@@ -277,10 +277,10 @@ export function RequestDetail() {
       {active && <CallButton phone={r.provider.phone} />}
       {r.tracking ? <>
         <div className="alert info" style={{ margin: 0 }}>🚚 <b>{r.provider.name}</b> is on the way · about <b>{r.tracking.eta_minutes} min</b> · updated {ago(r.tracking.at)}</div>
-        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#1D4ED8" }, { lat: r.tracking.lat, lng: r.tracking.lng, label: `${r.provider.name} (live)` }]} />
+        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#2F6BFF" }, { lat: r.tracking.lat, lng: r.tracking.lng, label: `${r.provider.name} (live)` }]} />
       </> : <>
         {r.status === "on_the_way" && <div className="small muted">On the way. The live location shows here when the provider shares it.</div>}
-        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#1D4ED8" }, { lat: r.provider.lat, lng: r.provider.lng, label: `${r.provider.name} (base)` }]} />
+        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#2F6BFF" }, { lat: r.provider.lat, lng: r.provider.lng, label: `${r.provider.name} (base)` }]} />
       </>}
     </div>}
 

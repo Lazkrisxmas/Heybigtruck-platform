@@ -18,14 +18,14 @@ const same = (a: string, b: string) => {
 
 const page = (error = "", next = "/") => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
-<meta name="theme-color" content="#0F172A"><link rel="icon" href="/icon.svg"><title>HeyBigTruck demo</title>
+<meta name="theme-color" content="#0A1222"><link rel="icon" href="/icon.svg"><title>HeyBigTruck demo</title>
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0F172A;color:#0F172A;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0A1222;color:#0A1222;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
 form{background:#fff;border-radius:16px;padding:28px 22px;width:100%;max-width:380px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
 img{width:48px;height:48px}h1{font-size:24px;margin:10px 0 4px}p{margin:0 0 18px;color:#475569}
 label{display:block;font-weight:600;margin-bottom:6px}input{width:100%;font-size:16px;padding:12px;border:1px solid #CBD5E1;border-radius:10px}
-input:focus{outline:3px solid #EA580C;outline-offset:1px;border-color:#EA580C}
-button{width:100%;margin-top:14px;min-height:48px;border:0;border-radius:10px;background:#EA580C;color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+input:focus{outline:3px solid #2F6BFF;outline-offset:1px;border-color:#2F6BFF}
+button{width:100%;margin-top:14px;min-height:48px;border:0;border-radius:10px;background:#F2A900;color:#0A1222;font-size:16px;font-weight:800;text-transform:uppercase;cursor:pointer}
 .err{color:#B91C1C;font-weight:600;margin:10px 0 0}small{display:block;margin-top:14px;color:#64748B}
 </style></head><body>
 <form method="post" action="/gate">
