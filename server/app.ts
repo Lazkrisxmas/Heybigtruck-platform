@@ -13,9 +13,10 @@ import { sharedRouter } from "./routes/shared.ts";
 import { pool } from "./db.ts";
 import { connectionCount } from "./lib/realtime.ts";
 import { getSettings } from "./lib/settings.ts";
-import { demoGate } from "./lib/gate.ts";
+import { demoGate, publicSite } from "./lib/gate.ts";
+import { waitlistAdmin, waitlistPublic } from "./routes/waitlist.ts";
 
-export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {}) {
+export function createApp(opts: { apiLimit?: number; demoPassword?: string; publicHosts?: string } = {}) {
   const app = express();
   app.set("trust proxy", 1); // Replit / Cloudflare sit in front
   app.disable("x-powered-by");
@@ -35,6 +36,12 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {
   }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
+  // W8: on the public domain the server is only the waitlist site.
+  app.use(publicSite(opts.publicHosts));
+  app.get("/robots.txt", (req, res) => {
+    const pub = (opts.publicHosts ?? process.env.PUBLIC_SITE_HOSTS ?? "").toLowerCase().split(",").map((h) => h.trim()).includes(req.hostname.toLowerCase());
+    res.type("text/plain").send(pub ? "User-agent: *\nAllow: /\n" : "User-agent: *\nDisallow: /\n");
+  });
   // D1: demo password screen in front of everything (off when DEMO_PASSWORD is empty).
   app.use(demoGate(opts.demoPassword ?? process.env.DEMO_PASSWORD));
 
@@ -57,6 +64,8 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {
   app.use("/api", csrfGuard, loadUser);
   app.use("/api/auth", authRouter);
   app.use("/api/public", publicRouter);
+  app.use("/api/waitlist", waitlistPublic);
+  app.use("/api/admin/waitlist", waitlistAdmin);
   app.use("/api/customer", customerRouter);
   app.use("/api/provider", providerRouter);
   app.use("/api/admin", adminRouter);

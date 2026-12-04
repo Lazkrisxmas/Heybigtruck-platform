@@ -116,3 +116,16 @@ From the 50-scenario stress test. Every signal lands in **Admin > Risk** with po
 - **D1 password screen:** set the `DEMO_PASSWORD` secret. Every page and API call is locked until the password is typed once per device (cookie lasts 90 days; changing the password locks everyone out again). A published demo (`NODE_ENV=production` with `DEMO_MODE=true`) refuses to start without it, because the demo picker includes the Owner admin.
 - **D2 publish:** Replit Deploy uses the `[deployment]` block in `.replit` (`npm ci && npm run build`, then `npm start`).
 - **D3 install:** Android/desktop Chrome show an "Install" button; iPhone shows "Share, then Add to Home Screen". PNG icons are in `client/public`.
+
+## Public waitlist (W1-W8, approved 2026-12-05)
+
+- **Page:** `/waitlist` (privacy notice at `/waitlist/privacy`). It is a separate small bundle (`client/waitlist.html`, `client/src/waitlist/`), not the app.
+- **Open to everyone:** the page, `/api/waitlist/*` and only the script and style files the page loads stay outside the demo password. The app, its API and its other bundles stay locked.
+- **Own domain:** set `PUBLIC_SITE_HOSTS=heybigtruck.com,www.heybigtruck.com`. On those hosts `/` shows the waitlist, app pages redirect to it, and other `/api` paths return 404. Keep the app on its own host (for example `app.heybigtruck.com`). `robots.txt` allows indexing only on the public hosts.
+- **Two doors:** drivers and fleets get a place in line that moves up 5 places per referral; shops and tow operators become Founding Providers (no queue). `?as=provider` opens the provider form, `?ref=CODE` credits a referral.
+- **Poll:** three questions per side plus "What should we build?". Answers are checked against the allowed options.
+- **Privacy and spam:** duplicate email or phone gets one generic message, a hidden honeypot field drops bots, joins are rate-limited (`WAITLIST_RATE_LIMIT`), IPs are stored only as a hash, and consent is saved with its exact wording and version.
+- **Counters:** public numbers stay hidden until the Owner turns them on and real sign-ups pass the threshold. No made-up social proof.
+- **Admin > Waitlist** (Owner, Operations, Support): KPIs, poll results, sign-ups outside the launch metro by ZIP prefix, status per sign-up, CSV export (audited, spreadsheet formulas defused). Only the Owner can change the metro, ZIP prefixes, provider goal, counters and the line above the headline.
+- **Demo reset** does not touch the waitlist, so real sign-ups survive it.
+- **Still open:** the privacy notice is a draft for legal review, and the support email is still the placeholder in `shared/brand.ts`.
