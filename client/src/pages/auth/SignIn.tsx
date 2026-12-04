@@ -95,7 +95,9 @@ export function SignIn() {
   return <div className="auth-wrap">
     <div style={{ marginBottom: "1.25rem" }}><Wordmark /></div>
     <h1>{needsName && tab === "customer" ? "Create your account" : "Sign in"}</h1>
-    <p className="muted">{brand.tagline}</p>
+    <p className="bold" style={{ marginBottom: 0 }}>{brand.tagline}</p>
+    <p className="muted">{brand.subline}</p>
+    <p className="small honesty">{brand.honesty}</p>
     <div className="seg" role="tablist" style={{ margin: "1rem 0" }}>
       <button role="tab" aria-selected={tab === "customer"} className={tab === "customer" ? "on" : ""} onClick={() => { setTab("customer"); setErr(null); }}>I need truck help</button>
       <button role="tab" aria-selected={tab === "business"} className={tab === "business" ? "on" : ""} onClick={() => { setTab("business"); setErr(null); }}>Business or staff</button>

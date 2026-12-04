@@ -2,6 +2,10 @@ import { StrictMode, type ReactNode } from "react";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
+import "@fontsource/montserrat/400.css";
+import "@fontsource/montserrat/600.css";
+import "@fontsource/montserrat/700.css";
+import "@fontsource/montserrat/800.css";
 import "./styles.css";
 import { brand } from "../../shared/brand";
 import { AuthProvider, useAuth } from "./auth";
@@ -19,7 +23,7 @@ import { post } from "./api";
 // Brand colors -> CSS variables (one file to rebrand: shared/brand.ts)
 const c = brand.colors;
 Object.entries({ "--accent": c.accent, "--accent-text": c.accentText, "--ink": c.ink, "--muted": c.muted, "--line": c.line, "--surface": c.surface, "--bg": c.background,
-  "--good": c.good, "--bad": c.bad, "--warn": c.warn, "--preferred": c.preferred, "--link": c.preferred }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
+  "--good": c.good, "--bad": c.bad, "--warn": c.warn, "--preferred": c.preferred, "--link": c.link }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
 
 function DemoStrip() {
   const { config } = useAuth();
@@ -69,7 +73,7 @@ function Account() {
       <Action className="btn" run={async () => { await post("/auth/signout"); location.href = "/signin"; }}>Sign out of this device</Action>
       <button className="btn-link" onClick={signOut}>Sign out</button>
     </div>
-    <p className="tiny muted center" style={{ marginTop: "1.5rem" }}>{brand.name} · {brand.domain} · Help: {brand.supportEmail}</p>
+    <p className="tiny muted center" style={{ marginTop: "1.5rem" }}>{brand.honesty}<br />{brand.name} · {brand.domain} · Help: {brand.supportEmail}</p>
   </div>;
 }
 
@@ -119,7 +123,7 @@ const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests
 function AdminApp() {
   const { me, signOut } = useAuth();
   return <div className="admin">
-    <aside className="sidenav"><div className="wordmark">Hey<b style={{ color: brand.colors.accent }}>Big</b>Truck <span className="badge" style={{ marginLeft: 4 }}>Admin</span></div>
+    <aside className="sidenav"><div className="wordmark"><img className="logo-dark" src={brand.logo.onDark} alt="HeyBigTruck" /><span className="badge">Admin</span></div>
       {ADMIN_NAV.map(([to, l]) => <NavLink key={to} to={to} end={to === "/admin"}>{l}</NavLink>)}
       <div className="small" style={{ padding: "1rem .75rem", color: "#94A3B8" }}>{me?.name} · {me?.admin_role}<br /><button className="btn-link" style={{ color: "#fff" }} onClick={signOut}>Sign out</button></div></aside>
     <div className="admin-main">
