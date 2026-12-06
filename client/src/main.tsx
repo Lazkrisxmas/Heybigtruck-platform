@@ -16,6 +16,8 @@ import { ProviderSignup, SignIn } from "./pages/auth/SignIn";
 import { CustomerHome, MyRequests, NewRequest, ProviderProfile, Receipt, RequestDetail, Search } from "./pages/customer/Customer";
 import { BusinessProfile, Fleet, JobDetail, MyReviews, PlanBilling, ProviderHome, ProviderJobs, ProviderRequests, Team } from "./pages/provider/Provider";
 import * as A from "./pages/admin/Admin";
+import { FairPrice, SafeSpot, TowBillCheck, TruckDetail, Trucks } from "./pages/customer/FreeTools";
+import { FreeTier } from "./pages/admin/FreeTier";
 import * as Pricing from "./pages/admin/Pricing";
 import * as Trust from "./pages/admin/Trust";
 import { post } from "./api";
@@ -89,6 +91,11 @@ function CustomerApp() {
       <Route path="/requests" element={<MyRequests />} />
       <Route path="/requests/:id" element={<RequestDetail />} />
       <Route path="/requests/:id/receipt" element={<Receipt />} />
+      <Route path="/trucks" element={<Trucks />} />
+      <Route path="/trucks/:id" element={<TruckDetail />} />
+      <Route path="/tow-bill" element={<TowBillCheck />} />
+      <Route path="/fair-price" element={<FairPrice />} />
+      <Route path="/safe-spot" element={<SafeSpot />} />
       <Route path="/messages" element={<Threads base="/requests" />} />
       <Route path="/account" element={<Account />} />
       <Route path="*" element={<Navigate to="/" />} />
@@ -117,7 +124,7 @@ function ProviderApp() {
   </Shell>;
 }
 
-const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"],
+const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"], ["/admin/free-tier", "Free tier"],
   ["/admin/reports", "Reports"], ["/admin/reviews", "Reviews"], ["/admin/plans", "Plans & pricing"], ["/admin/discounts", "Discounts"], ["/admin/markup", "Markup & fees"], ["/admin/payments", "Payments"], ["/admin/staff", "Staff & roles"], ["/admin/audit", "Audit log"], ["/admin/lab", "Attack lab"], ["/admin/settings", "Settings"]];
 
 function AdminApp() {
@@ -134,6 +141,7 @@ function AdminApp() {
         <Route path="/admin/requests/:id" element={<A.RequestAdmin />} />
         <Route path="/admin/providers" element={<A.Providers />} />
         <Route path="/admin/customers" element={<A.Customers />} />
+        <Route path="/admin/free-tier" element={<FreeTier />} />
         <Route path="/admin/reports" element={<A.Reports />} />
         <Route path="/admin/reviews" element={<A.Reviews />} />
         <Route path="/admin/plans" element={<A.Plans />} />

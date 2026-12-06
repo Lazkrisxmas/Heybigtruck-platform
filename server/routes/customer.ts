@@ -113,6 +113,8 @@ customerRouter.post("/requests", postLimiter, h(async (req, res) => {
   const bogus = b.intake.symptoms.filter((x) => !INTAKE_SYMPTOMS[b.service]?.includes(x));
   if (bogus.length) throw bad("Pick symptoms from the list.");
   const settings = await getSettings();
+  // D6: free tier only (help switched off until the launch gates are met).
+  if (!settings.request_help_enabled) throw new HttpError(403, "Request help isn't open in your area yet. We've noted your request and will text you when it opens.", "help_off");
   // S10: a very high risk score (enforce mode) stops NEW requests only; anything under way continues.
   if (await enforced((await userRisk([req.user!.id])).get(req.user!.id), "block"))
     throw new HttpError(403, "Your account is under review by HeyBigTruck. Call support if you're stuck on the road.", "risk_block");

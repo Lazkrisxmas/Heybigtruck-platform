@@ -342,7 +342,7 @@ adminRouter.put("/settings", h(async (req, res) => {
     gps_max_mph: z.number().int().min(60).max(300).optional(), arrival_max_miles: z.number().min(0.1).max(10).optional(),
     late_cancel_limit: z.number().int().min(1).max(20).optional(), trip_fee_enabled: z.boolean().optional(), trip_fee_cents: z.number().int().min(0).max(50000).optional(),
     price_jump_percent: z.number().int().min(5).max(200).optional(), risk_mode: z.enum(["shadow", "enforce"]).optional(),
-    payout_hold_max_hours: z.number().int().min(1).max(168).optional(),
+    payout_hold_max_hours: z.number().int().min(1).max(168).optional(), request_help_enabled: z.boolean().optional(),
     risk_weights: z.record(z.enum(Object.keys(RISK_WEIGHTS) as [string, ...string[]]), z.number().int().min(0).max(100)).optional(),
   }).strict(), req.body);
   const role = req.user!.admin_role;

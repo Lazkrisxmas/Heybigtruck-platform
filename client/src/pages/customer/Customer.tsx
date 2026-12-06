@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { post, del, ago, usd, when } from "../../api";
 import { useApi, useLocation } from "../../hooks";
 import { useAuth } from "../../auth";
+import { FreeToolsSection, HelpButton } from "./FreeTools";
 import { BRANDS, INTAKE_QUESTIONS, INTAKE_SYMPTOMS, SERVICES, TRUCK_TYPES } from "../../../../shared/constants";
 import {
   Action, Chat, Countdown, directionsUrl, Empty, ErrorBox, Loading, MapView, PhotoUpload, PinPicker,
@@ -18,10 +19,11 @@ export function CustomerHome() {
   return <div className="page">
     <h1>Hi {me?.name.split(" ")[0]} 👋</h1>
     <p className="muted">What does your truck need?</p>
-    <Link to="/request" className="btn btn-primary btn-block btn-big" style={{ margin: ".75rem 0 1rem" }}>🚨 Request help now</Link>
+    <HelpButton />
     <div className="tiles">{SERVICES.map((s) => <Link key={s.id} className="tile" to={`/search?service=${s.id}`}><span className="ico">{SERVICE_ICON[s.id]}</span>{s.label}</Link>)}</div>
     {active.length > 0 && <><h2>Active requests</h2><div className="list">{active.map((r) => <RequestRow key={r.id} r={r} />)}</div></>}
     <MyProviders />
+    <FreeToolsSection />
   </div>;
 }
 

@@ -17,6 +17,7 @@ export interface Settings {
   risk_mode: "shadow" | "enforce"; // S10: shadow = scores shown, no action
   payout_hold_max_hours: number;  // S10: a held payout must be decided within this many hours
   risk_weights: Record<string, number>;
+  request_help_enabled: boolean;   // D6: off = free tier only; "Request help" shows "Coming soon" and records the tap
 }
 export const RISK_WEIGHTS: Record<string, number> = {
   offapp_chat: 15, link: 5, lookalike_link: 30, location_mismatch: 20, no_gps: 5, gps_jump: 20, arrival_far: 20, arrival_no_gps: 5,
@@ -25,7 +26,7 @@ export const RISK_WEIGHTS: Record<string, number> = {
 };
 export const DEFAULTS: Settings = { payments_enabled: true, discounts_enabled: true, markup_enabled: true, location_mismatch_miles: 25, new_account_max_active: 2,
   gps_max_mph: 100, arrival_max_miles: 0.5, late_cancel_limit: 3, trip_fee_enabled: false, trip_fee_cents: 7500, price_jump_percent: 25,
-  risk_mode: "shadow", payout_hold_max_hours: 48, risk_weights: RISK_WEIGHTS };
+  risk_mode: "shadow", payout_hold_max_hours: 48, risk_weights: RISK_WEIGHTS, request_help_enabled: true };
 
 export async function getSettings(): Promise<Settings> {
   const rows = await q<{ key: keyof Settings; value: any }>("SELECT key, value FROM app_settings");
