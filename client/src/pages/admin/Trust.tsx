@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, post, put, when } from "../../api";
 import { useApi } from "../../hooks";
 import { useAuth } from "../../auth";
-import { COVERAGE, ROADWORTHY_CHECKS, SHOT_LABEL } from "../../../../shared/constants";
+import { COVERAGE, ROADWORTHY_CHECKS, SHOT_LABEL, POLICY_KINDS } from "../../../../shared/constants";
 import { Action, Empty, ErrorBox, Loading, serviceLabel, toast } from "../../components/ui";
 
 const can = (role: string | null | undefined, ...roles: string[]) => role === "owner" || roles.includes(role ?? "");
@@ -37,10 +37,15 @@ export function Verification() {
     </div>)}</div>}
 
     <h2>Business documents waiting ({data?.docs?.length ?? 0})</h2>
-    {!data?.docs?.length ? <Empty icon="📄" title="Nothing waiting" /> : <div className="table-wrap"><table className="table"><thead><tr><th>Business</th><th>USDOT</th><th>Insurance until</th><th>Files</th><th></th></tr></thead><tbody>
+    {!data?.docs?.length ? <Empty icon="📄" title="Nothing waiting" /> : <div className="table-wrap"><table className="table"><thead><tr><th>Business</th><th>USDOT and FMCSA</th><th>Insurance by type</th><th>License</th><th></th></tr></thead><tbody>
       {data.docs.map((p: any) => <tr key={p.id}><td><Link to={`/providers/${p.id}`}>{p.name}</Link><div className="tiny muted">{p.city}, {p.state}</div></td>
-        <td>{p.usdot || "—"}</td><td>{p.insurance_expires_at ? new Date(p.insurance_expires_at).toLocaleDateString() : "—"}</td>
-        <td className="small">{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank" rel="noreferrer">License</a> : "—"} · {p.insurance_file ? <a href={`/api/files/${p.insurance_file}`} target="_blank" rel="noreferrer">Insurance</a> : "—"}</td>
+        <td className="small">{p.usdot || "—"}<Fmcsa p={p} canRun={ops} onDone={reload} /></td>
+        <td className="small">{POLICY_KINDS.filter((k) => p.required_policies.includes(k.id) || p.policies.some((x: any) => x.kind === k.id)).map((k) => {
+          const pol = p.policies.find((x: any) => x.kind === k.id);
+          const needed = p.required_policies.includes(k.id);
+          return <div key={k.id}>{pol?.file_id ? <a href={`/api/files/${pol.file_id}`} target="_blank" rel="noreferrer">{k.label}</a> : <span className={needed ? "bad-text" : "muted"}>{k.label}: missing</span>}
+            {pol?.expires_at ? <span className="muted"> · until {new Date(pol.expires_at).toLocaleDateString()}</span> : null}</div>; })}</td>
+        <td className="small">{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank" rel="noreferrer">License</a> : "—"}</td>
         <td>{ops && <div className="row wrap"><input style={{ width: 180 }} placeholder="Note" aria-label="Note" value={notes[`d${p.id}`] ?? ""} onChange={(e) => setNotes({ ...notes, [`d${p.id}`]: e.target.value })} />
           <Action className="btn-good btn-sm" run={decide(`/admin/providers/${p.id}/docs`, `d${p.id}`, "approve")}>Approve</Action>
           <Action className="btn-bad btn-sm" run={decide(`/admin/providers/${p.id}/docs`, `d${p.id}`, "reject")}>Send back</Action></div>}</td></tr>)}</tbody></table></div>}
@@ -183,4 +188,16 @@ function Coverage({ scenarios }: { scenarios: any[] }) {
       {COVERAGE.map(([n, name, status, how, lab]) => <tr key={n}><td>{n}</td><td className="small bold">{name}</td><td><span className={`badge ${COV_BADGE[status][0]}`}>{COV_BADGE[status][1]}</span></td>
         <td className="small">{how}</td><td className="tiny">{lab ? scenarios.find((s) => s.id === lab)?.title ?? lab : ""}</td></tr>)}</tbody></table></div>
   </details>;
+}
+
+/** H19: live FMCSA lookup by USDOT (demo result when no FMCSA key is set). */
+function Fmcsa({ p, canRun, onDone }: { p: any; canRun: boolean; onDone: () => void }) {
+  const f = p.fmcsa;
+  return <div style={{ marginTop: ".25rem" }}>
+    {f && <div className={`tiny ${f.found && f.allowed_to_operate ? "good-text" : "bad-text"}`}>
+      {f.found ? <>{f.allowed_to_operate ? "✓ Allowed to operate" : "✗ NOT allowed to operate"} · {f.status} · {f.legal_name}</> : <>Not found{f.error ? `: ${f.error}` : ""}</>}
+      {f.found && f.legal_name && f.legal_name.toUpperCase() !== String(p.name).toUpperCase() && <div className="warn-text">Name on FMCSA differs from the profile name.</div>}
+      <div className="muted">{f.source === "demo" ? "DEMO result (no FMCSA key)" : "FMCSA"} · {when(f.checked_at)}</div></div>}
+    {canRun && p.usdot && <Action className="btn-sm" run={async () => { await post(`/admin/providers/${p.id}/fmcsa`); onDone(); }}>{f ? "Check again" : "Check FMCSA"}</Action>}
+  </div>;
 }

@@ -130,7 +130,7 @@ export function RequestAdmin() {
         {!r.quotes.length ? <p className="small muted">No quote sent yet.</p> : <>
           <PriceBreakdown b={r.quotes[0]} view="admin" />
           <p className="tiny muted" style={{ marginTop: ".4rem" }}>Latest quote: {r.quotes[0].status} · {when(r.quotes[0].created_at)}{r.quotes.length > 1 ? ` · ${r.quotes.length - 1} earlier quote(s)` : ""}</p></>}
-        {r.payment ? <div className="alert ok small">Paid {usd(r.payment.total_cents)} in the app · {r.payment.card_brand} ····{r.payment.card_last4}{r.payment.simulated ? " (simulated)" : ""}</div>
+        {r.payment ? <div className={`alert ${r.payment.status === "pending_verification" ? "warn" : "ok"} small`}>{r.payment.status === "pending_verification" ? "Waiting for money code check: " : "Protected Payment: "}{usd(r.payment.total_cents)} · {r.payment.card_brand} ····{r.payment.card_last4}{r.payment.payer === "dispatcher" ? ` · paid by dispatcher ${r.payment.payer_name}` : ""}{r.payment.simulated ? " (simulated)" : ""}{r.payment.refunded_cents > 0 ? ` · refunded ${usd(r.payment.refunded_cents)}` : ""}</div>
           : <p className="small muted">Not paid yet.</p>}
       </div>
       <div className="grow" style={{ minWidth: 300 }}><Chat requestId={r.id} /></div></div>}
@@ -163,7 +163,7 @@ export function Reports() {
   const { data, loading, reload } = useApi<any[]>("/admin/reports", ["report"]);
   return <div className="page wide">
     <h1>Fake-request reports</h1>
-    <p className="small muted">No refunds. Uphold a report to confirm it, then block the customer if needed.</p>
+    <p className="small muted">Fake-request reports from providers. Uphold a report to confirm it, then block the customer if needed. Money problems on paid jobs go to <Link to="/admin/disputes">Disputes</Link> (Dispute & Refund Policy).</p>
     {loading ? <Loading /> : !data?.length ? <Empty icon="✅" title="No reports" /> : <div className="list">{data.map((r) => <div key={r.id} className="card tight">
       <div className="row between"><span className="bold">{r.provider_name} reported {r.customer_name}</span><span className={`badge ${r.status === "open" ? "warn" : r.status === "upheld" ? "bad" : ""}`}>{r.status}</span></div>
       <div className="small">{r.reason}</div><div className="tiny muted"><Link to={`/admin/requests/${r.request_id}`}>Request #{r.request_id}</Link> · {serviceLabel(r.service)} · {r.customer_phone} · {ago(r.created_at)}</div>
@@ -244,7 +244,11 @@ const SWITCHES: [string, string, string][] = [
   ["discounts_enabled", "Discounts", "Provider and customer discounts show and apply at payment. Off: all discounts are hidden and not applied (nothing is deleted)."],
   ["markup_enabled", "Markup & platform service fee", "HeyBigTruck's % and flat fee are added to new quotes. Off: new quotes carry no platform fee (sent quotes keep their price)."],
   ["trip_fee_enabled", "Trip fee on late cancels (S6)", "Off by default. On: customers who cancel after the provider is on the way see and are recorded for the trip fee below (charged once real payments go live)."],
+  ["subscriptions_enabled", "Provider monthly plans (D1)", "Off for the pilot: providers pay $0 a month and HeyBigTruck earns the platform service fee (Markup & fees) on jobs paid in the app. On: Basic / Pro / Premium prices show and providers can switch plans."],
+  ["extra_services_enabled", "Parts, rental and financing (D3)", "Off for the pilot: customers see Repair, Tires and Towing only. On: the Phase 2 services come back (nothing was deleted). Owner or Operations."],
+  ["sms_alerts_enabled", "Urgent-request texts to providers (H17)", "Texts go only to provider staff who opted in. Live sending needs Twilio and A2P 10DLC registration. Owner or Operations."],
 ];
+const OPS_SWITCHES = ["extra_services_enabled", "sms_alerts_enabled"];
 
 /** S3-S10 limits: [key, label, help, min, max, step]. Owner or Operations. */
 const LIMITS: [string, string, string, number, number, number][] = [
@@ -266,7 +270,7 @@ export function Settings() {
       <p className="small muted" style={{ margin: 0 }}>Take effect immediately for everyone. Every change is in the audit log. Owner or Finance can change these.</p>
       {data && SWITCHES.map(([k, label, help]) => <div key={k} className="row between" style={{ alignItems: "flex-start", gap: "1rem", borderTop: "1px solid var(--line)", paddingTop: ".6rem" }}>
         <div><div className="bold">{label}</div><div className="small muted">{help}</div>{meta(k)?.updated_by_name && <div className="tiny muted">Changed by {meta(k).updated_by_name} · {when(meta(k).updated_at)}</div>}</div>
-        <label className="check" style={{ whiteSpace: "nowrap" }}><input type="checkbox" checked={!!data.values[k]} disabled={!money} onChange={(e) => save({ [k]: e.target.checked })} /> {data.values[k] ? "On" : "Off"}</label>
+        <label className="check" style={{ whiteSpace: "nowrap" }}><input type="checkbox" checked={!!data.values[k]} disabled={OPS_SWITCHES.includes(k) ? !safety : !money} onChange={(e) => save({ [k]: e.target.checked })} /> {data.values[k] ? "On" : "Off"}</label>
       </div>)}
     </div>
     <div className="card stack" style={{ maxWidth: 640, marginTop: "1rem" }}>
@@ -304,5 +308,50 @@ export function Settings() {
       {config.demoMode && me?.admin_role === "owner" && <div><h3>Reset demo data</h3><p className="small muted">Wipes everything and reloads the sample data. Everyone gets signed out.</p>
         <Action className="btn-bad" confirm="Reset all demo data? This signs everyone out." run={async () => { await post("/admin/reset-demo"); location.href = "/signin"; }}>Reset demo data</Action></div>}
     </div>
+  </div>;
+}
+
+/* ----- D2 Dispute & Refund Policy queue ----- */
+export function Disputes() {
+  const { me } = useAuth();
+  const { data, loading, error, reload } = useApi<any[]>("/admin/disputes", ["dispute", "request"]);
+  const [form, setForm] = useState<Record<number, { note: string; dollars: string }>>({});
+  const ok = can(me?.admin_role, "finance", "operations");
+  const f = (id: number) => form[id] ?? { note: "", dollars: "" };
+  const decide = (d: any, decision: string) => async () => {
+    const v = f(d.id);
+    await post(`/admin/disputes/${d.id}`, { decision, note: v.note, ...(decision === "refund_partial" ? { refundCents: Math.round(Number(v.dollars) * 100) } : {}) });
+    toast("Decision saved"); reload();
+  };
+  return <div className="page wide"><h1>Disputes</h1>
+    <p className="small muted">Dispute & Refund Policy: customers have 7 days after paying to open one. The provider's payout waits while it's open. Decide within 5 business days; both sides see your note. Demo: refunds are recorded, not sent.</p>
+    <ErrorBox error={error} retry={reload} />
+    {loading ? <Loading /> : !data?.length ? <Empty icon="⚖️" title="No disputes" /> : <div className="list">{data.map((d) => <div key={d.id} className="card stack">
+      <div className="row between"><div className="bold">#{d.request_id} {serviceLabel(d.service)} · {d.customer_name} vs {d.provider_name}</div>
+        <span className={`badge ${d.status === "open" ? "warn" : d.status === "denied" ? "" : "good"}`}>{d.status.replace("_", " ")}</span></div>
+      <div className="small">Paid {usd(d.total_cents)} · {d.card_brand}{d.payer === "dispatcher" ? ` · dispatcher ${d.payer_name}` : ""}{d.unit_number ? ` · Unit ${d.unit_number}` : ""} · opened {ago(d.created_at)}</div>
+      <div className="small"><b>{d.reason}:</b> {d.details}</div>
+      <div className="small"><b>Provider's side:</b> {d.provider_response || <span className="muted">not answered yet</span>}</div>
+      <Link className="small" to={`/admin/requests/${d.request_id}`}>Open the job (chat, photos, arrival check, quotes)</Link>
+      {d.status !== "open" ? <div className="small muted">Decided {d.decided_at ? when(d.decided_at) : ""}: {d.refund_cents ? `refund ${usd(d.refund_cents)}` : "no refund"} · {d.decision_note}</div>
+        : ok && <div className="stack">
+          <textarea aria-label="Decision note" placeholder="Decision note (both sides see it)" value={f(d.id).note} onChange={(e) => setForm({ ...form, [d.id]: { ...f(d.id), note: e.target.value } })} maxLength={1000} />
+          <div className="row wrap">
+            <Action className="btn-good btn-sm" disabled={f(d.id).note.trim().length < 5} confirm={`Full refund of ${usd(d.total_cents)}?`} run={decide(d, "refund_full")}>Full refund</Action>
+            <input aria-label="Partial refund dollars" type="number" min={1} step="0.01" placeholder="$" style={{ width: 90 }} value={f(d.id).dollars} onChange={(e) => setForm({ ...form, [d.id]: { ...f(d.id), dollars: e.target.value } })} />
+            <Action className="btn-sm" disabled={f(d.id).note.trim().length < 5 || !Number(f(d.id).dollars)} run={decide(d, "refund_partial")}>Partial refund</Action>
+            <Action className="btn-bad btn-sm" disabled={f(d.id).note.trim().length < 5} run={decide(d, "denied")}>No refund</Action></div></div>}
+    </div>)}</div>}
+  </div>;
+}
+
+/* ----- H17 texts log ----- */
+export function Texts() {
+  const { data, loading } = useApi<any[]>("/admin/sms");
+  return <div className="page wide"><h1>Texts sent</h1>
+    <p className="small muted">Every text the app sends: urgent-request alerts (only to provider staff who opted in) and dispatcher pay links. Demo: logged, not sent. Live sending needs Twilio and A2P 10DLC registration.</p>
+    {loading ? <Loading /> : !data?.length ? <Empty icon="📱" title="No texts yet" /> : <div className="table-wrap"><table className="table"><thead><tr><th>When</th><th>To</th><th>Type</th><th>Message</th><th>Status</th></tr></thead><tbody>
+      {data.map((x) => <tr key={x.id}><td className="small">{when(x.send_at)}</td><td className="small">{x.user_name ?? "Dispatcher"} {x.to_phone}</td><td className="small">{x.kind.replace("_", " ")}</td>
+        <td className="small">{x.body}</td><td><span className="badge">{x.simulated ? "demo" : x.status}</span></td></tr>)}</tbody></table></div>}
   </div>;
 }

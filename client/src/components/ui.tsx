@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap, useMapEvents, Circle } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import { QUICK_REPLIES, REQUEST_STATUS_LABEL, SERVICES } from "../../../shared/constants";
+import { QUICK_REPLIES, REQUEST_STATUS_LABEL, SERVICES, activeServices, ACH_PROMPT_CENTS, MONEY_CODE_ISSUERS, PAY_METHODS } from "../../../shared/constants";
 import { post, uploadFile, usd, when } from "../api";
+import { t } from "../i18n";
+import { Link } from "react-router-dom";
 import { useApi, useNow } from "../hooks";
 import { useAuth } from "../auth";
 
 export const SERVICE_ICON: Record<string, string> = { repair: "🔧", towing: "🚛", tires: "🛞", parts: "⚙️", rental: "🔑", financing: "💵" };
-export const serviceLabel = (id: string) => SERVICES.find((s) => s.id === id)?.label ?? id;
+export const serviceLabel = (id: string) => t(SERVICES.find((s) => s.id === id)?.label ?? id);
+/** D3: the services customers and providers can pick right now (Repair, Tires, Towing in the pilot). */
+export function useServices() { const { config } = useAuth(); return activeServices(!!config.features.extraServices); }
 
 export function Wordmark() {
   return <span className="wordmark"><img src="/icon.svg" width={26} height={26} alt="" /><span>Hey<b>Big</b>Truck</span></span>;
@@ -57,7 +61,7 @@ export function StarInput({ label, value, onChange }: { label: string; value: nu
 
 export function StatusBadge({ status }: { status: string }) {
   const cls = { open: "warn", accepted: "dark", on_the_way: "dark", in_progress: "dark", done: "good", cancelled: "", expired: "bad" }[status] ?? "";
-  return <span className={`badge ${cls}`}>{REQUEST_STATUS_LABEL[status] ?? status}</span>;
+  return <span className={`badge ${cls}`}>{t(REQUEST_STATUS_LABEL[status] ?? status)}</span>;
 }
 
 export function Countdown({ until, onEnd }: { until: string; onEnd?: () => void }) {
@@ -71,7 +75,7 @@ export function Countdown({ until, onEnd }: { until: string; onEnd?: () => void 
 }
 
 export function Timeline({ events }: { events: { status: string; note: string; created_at: string }[] }) {
-  return <ul className="timeline">{events.map((e, i) => <li key={i}><div className="bold small">{REQUEST_STATUS_LABEL[e.status] ?? e.status}</div>
+  return <ul className="timeline">{events.map((e, i) => <li key={i}><div className="bold small">{t(REQUEST_STATUS_LABEL[e.status] ?? e.status)}</div>
     <div className="tiny muted">{when(e.created_at)}{e.note ? ` · ${e.note}` : ""}</div></li>)}</ul>;
 }
 
@@ -127,9 +131,9 @@ export function PriceBreakdown({ b, view }: { b: any; view: "customer" | "provid
   const feeParts = [b.markup_cents > 0 ? `${Number(b.markup_percent)}%` : "", b.fee_cents > 0 ? usd(b.fee_cents) : ""].filter(Boolean).join(" + ");
   return <div className="price">
     <div className="row between" style={{ alignItems: "baseline", paddingBottom: ".35rem", borderBottom: "1px solid var(--line)", marginBottom: ".3rem" }}>
-      <span className="bold">{view === "customer" ? "Total price" : "Customer pays"}</span><span className="bold" style={{ fontSize: "1.5rem" }}>{usd(b.total_cents)}</span></div>
-    <div className="tiny muted" style={{ paddingBottom: ".2rem" }}>Includes all fees. Taxes, if any, shown at payment.</div>
-    {line(view === "customer" ? "Service (provider's price)" : "Provider quote", b.quote_cents)}
+      <span className="bold">{view === "customer" ? t("Total price") : "Customer pays"}</span><span className="bold" style={{ fontSize: "1.5rem" }}>{usd(b.total_cents)}</span></div>
+    <div className="tiny muted" style={{ paddingBottom: ".2rem" }}>{t("Includes all fees. Taxes, if any, shown at payment.")}</div>
+    {line(view === "customer" ? t("Service (provider's price)") : "Provider quote", b.quote_cents)}
     {(b.markup_cents > 0 || b.fee_cents > 0) && line(`HeyBigTruck platform service fee (${feeParts})`, b.markup_cents + b.fee_cents, "muted")}
     {discounts.map((d) => <div key={d.id} className="row between small good-text" style={{ padding: ".15rem 0" }}><span>🏷️ {d.label}{view !== "customer" ? ` (${d.scope === "customer" ? "customer discount" : "provider discount"}, paid by provider)` : ""}</span><span style={{ whiteSpace: "nowrap" }}>−{usd(d.cents)}</span></div>)}
     {view !== "customer" && <div className="row between small bold" style={{ paddingTop: ".2rem" }}><span>{view === "provider" ? "You receive" : "Provider payout"}</span><span>{usd(b.provider_payout_cents)}</span></div>}
@@ -139,7 +143,43 @@ export function PriceBreakdown({ b, view }: { b: any; view: "customer" | "provid
 
 /** Shown wherever a job price is discussed: the anti-bypass disclaimer (V5 wording, short form). */
 export function PaidInAppNote() {
-  return <p className="tiny muted" style={{ marginTop: ".4rem" }}>🔒 Pay in the HeyBigTruck app to get app discounts, a receipt, and your job record. Payments made outside the app are not protected.</p>;
+  return <p className="tiny muted" style={{ marginTop: ".4rem" }}><b>{t("🔒 Protected Payment")}</b> · {t("Pay through HeyBigTruck and your payment is covered by our Dispute & Refund Policy. Payments made outside the app are not protected.")}{" "}
+    <Link to="/policy/disputes">{t("Dispute & Refund Policy")}</Link></p>;
+}
+
+/**
+ * H15/H16 pay options, used by the driver's job page and the dispatcher's pay link.
+ * Card, Apple Pay, Google Pay and bank (ACH) are simulated in the demo. Fleet money codes always wait for a staff check.
+ */
+export function PayPanel({ total, onPay, askName }: { total: number; onPay: (body: any) => Promise<void>; askName?: boolean }) {
+  const { config } = useAuth();
+  const [method, setMethod] = useState<string>("card");
+  const [issuer, setIssuer] = useState<string>(MONEY_CODE_ISSUERS[0]);
+  const [code, setCode] = useState("");
+  const [codeDollars, setCodeDollars] = useState("");
+  const [name, setName] = useState("");
+  const usesCode = method === "money_code" || method === "split";
+  const codeCents = Math.round(Number(codeDollars || 0) * 100);
+  const ready = (!askName || name.trim().length >= 2) && (!usesCode || code.trim().length >= 6) && (method !== "split" || (codeCents > 0 && codeCents < total));
+  return <div className="stack" style={{ marginTop: ".5rem" }}>
+    {total >= ACH_PROMPT_CENTS && method !== "ach" && <div className="alert info small" style={{ margin: 0 }}>💡 {t("Big job: bank transfer (ACH) usually costs your fleet less than a card.")}{" "}
+      <button type="button" className="btn-link" onClick={() => setMethod("ach")}>{t("Use bank (ACH)")}</button></div>}
+    <div className="bold small">{t("How do you want to pay?")}</div>
+    <div className="chips" role="radiogroup" aria-label={t("How do you want to pay?")} style={{ flexWrap: "wrap" }}>{PAY_METHODS.map((m) =>
+      <button key={m.id} type="button" role="radio" aria-checked={method === m.id} className={`chip ${method === m.id ? "on" : ""}`} onClick={() => setMethod(m.id)}>{t(m.label)}</button>)}</div>
+    {usesCode && <div className="card tight stack" style={{ margin: 0 }}>
+      <div className="row"><div className="field" style={{ width: 130, margin: 0 }}><label htmlFor="mci">{t("Money code issuer")}</label>
+        <select id="mci" value={issuer} onChange={(e) => setIssuer(e.target.value)}>{MONEY_CODE_ISSUERS.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div className="field grow" style={{ margin: 0 }}><label htmlFor="mc">{t("Money code")}</label><input id="mc" autoComplete="off" inputMode="text" maxLength={24} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} /></div></div>
+      {method === "split" && <div className="row"><div className="field grow" style={{ margin: 0 }}><label htmlFor="mca">{t("Amount on the money code ($)")}</label>
+        <input id="mca" type="number" min={1} step="0.01" value={codeDollars} onChange={(e) => setCodeDollars(e.target.value)} /></div>
+        <div className="small" style={{ alignSelf: "flex-end", paddingBottom: ".5rem" }}>{t("Rest on card")}: <b>{usd(Math.max(0, total - codeCents))}</b></div></div>}
+      <div className="tiny muted">{t("HeyBigTruck checks every money code with the issuer before the provider is paid. This usually takes a few minutes.")}</div></div>}
+    {askName && <div className="field" style={{ margin: 0 }}><label htmlFor="pn">{t("Your name")}</label><input id="pn" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></div>}
+    <Action className="btn-primary btn-block btn-big" disabled={!ready} run={() => onPay({ expectedTotalCents: total, method, ...(usesCode ? { moneyCode: { issuer, code } } : {}),
+      ...(method === "split" ? { moneyCodeCents: codeCents } : {}), ...(askName ? { payerName: name } : {}) })}>{t("Approve & pay")} {usd(total)}</Action>
+    {config.demoMode && <div className="tiny muted center">{t("Demo: nothing is charged and no card or bank details are collected.")}</div>}
+  </div>;
 }
 
 /** S2: links in chat are shown as plain, greyed text (never clickable) unless they point at heybigtruck.com. */
@@ -173,8 +213,8 @@ export function Chat({ requestId, canSend = true }: { requestId: number; canSend
   const quick = me?.kind === "customer" ? QUICK_REPLIES.customer : me?.kind === "provider" ? QUICK_REPLIES.provider : [];
   const lastMine = [...(data ?? [])].reverse().find((m) => m.sender_id === me?.id);
   return <div className="card">
-    <h3>Messages</h3>
-    <p className="tiny muted" style={{ marginTop: "-.25rem" }}>🔒 Keep the conversation and payment in HeyBigTruck. Deals made outside the app are not protected. HeyBigTruck staff will never call or text you for your code or card.</p>
+    <h3>{t("Messages")}</h3>
+    <p className="tiny muted" style={{ marginTop: "-.25rem" }}>🔒 Keep the conversation and payment in HeyBigTruck (Protected Payment). Deals made outside the app are not protected. HeyBigTruck staff will never call or text you for your code or card.</p>
     <div className="chat">
       {data?.length === 0 && <div className="small muted">No messages yet.</div>}
       {data?.map((m) => <div key={m.id} className={`bubble ${m.sender_id === me?.id ? "mine" : ""}`}>

@@ -4,7 +4,7 @@ import { api, money, post, put, ago, usd, when } from "../../api";
 import { useApi } from "../../hooks";
 import { useAuth } from "../../auth";
 import { useLive } from "../../live";
-import { BRANDS, BUSINESS_TYPES, PREP_SUGGESTIONS, REQUIRED_SHOTS, ROADWORTHY_CHECKS, SERVICES, SHOT_LABEL } from "../../../../shared/constants";
+import { BRANDS, BUSINESS_TYPES, PREP_SUGGESTIONS, REQUIRED_SHOTS, ROADWORTHY_CHECKS, SERVICES, SHOT_LABEL, PILOT_BUSINESS_TYPES, POLICY_KINDS, requiredPolicies } from "../../../../shared/constants";
 import {
   Action, Chat, Countdown, directionsUrl, Empty, ErrorBox, Loading, MapView, PhotoUpload, PinPicker,
   serviceLabel, SERVICE_ICON, Stars, StatusBadge, Timeline, toast, CallButton, PriceBreakdown, PaidInAppNote, CameraButton, IntakeView, TrustBadge, TrustPanel,
@@ -32,7 +32,7 @@ function useAlertSound() {
 
 /* ------------------------------ Home ------------------------------ */
 export function ProviderHome() {
-  const { me } = useAuth();
+  const { me, config } = useAuth();
   useAlertSound();
   const { data: biz } = useApi<any>("/provider/business", ["business"]);
   const { data: offers } = useApi<any>("/provider/offers", ["offer", "taken", "business"]);
@@ -43,7 +43,8 @@ export function ProviderHome() {
     <h1>{biz?.name ?? me?.company}</h1>
     <div className="row wrap small muted" style={{ marginBottom: ".75rem" }}>
       <span className="badge dark">{biz?.plan_name} plan</span>
-      {biz?.subscription === "trial" && biz?.trial_ends_at && <span className="badge warn">Free trial · ends {new Date(biz.trial_ends_at).toLocaleDateString()}</span>}
+      {config.features.subscriptions ? biz?.subscription === "trial" && biz?.trial_ends_at && <span className="badge warn">Free trial · ends {new Date(biz.trial_ends_at).toLocaleDateString()}</span>
+        : <span className="badge good">Pilot · $0/month</span>}
       {biz?.badge && <span className="badge preferred">★ Preferred</span>}
     </div>
     <PendingBanner status={biz?.status} />
@@ -137,7 +138,7 @@ export function JobDetail() {
   return <div className="page">
     <Link to="/jobs" className="small">← Jobs</Link>
     <div className="row between" style={{ marginTop: ".5rem" }}><h1>{SERVICE_ICON[j.service]} {serviceLabel(j.service)}</h1><StatusBadge status={j.status} /></div>
-    <div className="small muted">{j.truck_type}{j.truck_details ? ` · ${j.truck_details}` : ""} · {j.urgency} · posted {when(j.created_at)}</div>
+    <div className="small muted">{j.truck_type}{j.truck_details ? ` · ${j.truck_details}` : ""}{j.unit_number ? ` · Unit ${j.unit_number}` : ""}{j.vin ? ` · VIN ${j.vin}` : ""} · {j.urgency} · posted {when(j.created_at)}</div>
     <p>{j.description}</p>
     <IntakeView intake={j.intake} />
     {j.location_warning && <div className="alert warn small">⚠️ When this was posted, the pin was far from the customer's phone. Confirm the location by phone or chat.</div>}
@@ -162,12 +163,13 @@ export function JobDetail() {
       {j.status === "in_progress" && needsPay && !j.payment && <p className="tiny muted center">You can mark the job done once the customer pays in the app.</p>}</div>}
     {j.review && <div className="card" style={{ marginTop: "1rem" }}><h3>Customer review</h3><Stars value={(j.review.speed + j.review.price + j.review.quality + j.review.communication) / 4} />
       {j.review.truck_condition && <div className="tiny muted">Truck condition {j.review.truck_condition}/5 · Honesty {j.review.honesty}/5</div>}<p>{j.review.body}</p></div>}
+    {j.dispute && <DisputeReply j={j} done={reload} />}
     <div style={{ marginTop: "1rem" }}><Chat requestId={j.id} canSend={j.status !== "cancelled"} /></div>
     <h2>Timeline</h2><div className="card"><Timeline events={j.events} /></div>
     <div style={{ marginTop: "1rem" }}>
       {j.report ? <div className="alert info">You reported this request ({j.report.status}).</div>
         : !showReport ? <button className="btn-bad btn-sm" onClick={() => setShowReport(true)}>Report fake request</button>
-        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. There are no refunds, as your plan is a flat subscription.</p>
+        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. During the pilot there's no monthly fee, so a fake request costs you nothing but time.</p>
           <textarea aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What happened?" maxLength={1000} />
           <div className="row" style={{ marginTop: ".5rem" }}><Action className="btn-bad" disabled={reason.trim().length < 5} run={async () => { await post(`/provider/jobs/${j.id}/report`, { reason }); toast("Report sent to HeyBigTruck"); reload(); }}>Send report</Action>
             <button className="btn" onClick={() => setShowReport(false)}>Cancel</button></div></div>}
@@ -277,9 +279,12 @@ function QuoteCard({ j, active, onDone }: { j: any; active: boolean; onDone: () 
   const canQuote = canAccept(me?.provider_role) && active && !j.payment;
   return <div className="card" style={{ marginTop: "1rem" }}>
     <h3>Price & payment</h3>
-    {j.payment ? <><div className="alert ok small">✅ Customer paid {usd(j.payment.total_cents)} in the app{j.payment.simulated ? " (demo, no real charge)" : ""}. You receive {usd(j.payment.provider_payout_cents)}.</div>
+    {j.payment ? <>{j.payment.status === "pending_verification"
+          ? <div className="alert warn small">⏳ Paid with a fleet money code ({j.payment.card_brand}{j.payment.payer === "dispatcher" ? `, by dispatcher ${j.payment.payer_name}` : ""}). HeyBigTruck is checking it with the issuer. You receive {usd(j.payment.provider_payout_cents)} once it's checked.</div>
+          : <div className="alert ok small">✅ Protected Payment: {usd(j.payment.total_cents)}{j.payment.payer === "dispatcher" ? ` paid by the fleet's dispatcher (${j.payment.payer_name})` : " paid by the customer"}{j.payment.simulated ? " (demo, no real charge)" : ""}. You receive {usd(j.payment.provider_payout_cents - (j.payment.refunded_cents ?? 0) > 0 ? j.payment.provider_payout_cents - (j.payment.refunded_cents ?? 0) : 0)}.
+            {j.payment.payout_hold && <div><b>Payout on hold</b> while HeyBigTruck reviews.</div>}</div>}
         {q && <PriceBreakdown b={q} view="provider" />}</>
-      : q && q.status === "sent" ? <><p className="small">Quote sent {ago(q.created_at)}. Waiting for the customer to approve and pay in the app.</p><PriceBreakdown b={q} view="provider" /></>
+      : q && q.status === "sent" ? <><p className="small">Quote sent {ago(q.created_at)}. Waiting for {j.pay_link ? `the fleet's dispatcher (${j.pay_link.sent_to_name}) to pay from the link the driver sent` : "the customer to approve and pay in the app"}.</p><PriceBreakdown b={q} view="provider" /></>
       : q && q.status === "declined" ? <div className="alert warn small">The customer asked for a new quote.</div>
       : <p className="small muted">{config.features.payments ? "Send your price. The customer approves and pays in the app before you mark the job done." : "Send your price so it's on record. In-app payment is paused right now."}</p>}
     {j.discounts?.length > 0 && !j.payment && <p className="small good-text">🏷️ Discounts on this job: {j.discounts.map((d: any) => d.label).join(" + ")}. HeyBigTruck set these with you; they come off your payout.</p>}
@@ -295,6 +300,24 @@ function QuoteCard({ j, active, onDone }: { j: any; active: boolean; onDone: () 
   </div>;
 }
 
+/** D2: the provider sees a dispute on their job and gives their side once. */
+function DisputeReply({ j, done }: { j: any; done: () => void }) {
+  const { me } = useAuth();
+  const [text, setText] = useState("");
+  const d = j.dispute;
+  return <div className="card stack" style={{ marginTop: "1rem", borderColor: d.status === "open" ? "var(--warn)" : undefined }}>
+    <h3 style={{ margin: 0 }}>⚖️ Dispute: {d.reason}</h3>
+    <div className="small">{d.details}</div>
+    {d.status === "open" ? <div className="small muted">Your payout for this job waits while HeyBigTruck reviews (decision within 5 business days).</div>
+      : <div className={`alert ${d.status === "denied" ? "ok" : "warn"} small`} style={{ margin: 0 }}>Decided: <b>{d.status === "refund_full" ? "full refund" : d.status === "refund_partial" ? `partial refund ${usd(d.refund_cents)}` : "no refund"}</b> · {d.decision_note}</div>}
+    {d.provider_response ? <div className="small"><b>Your side:</b> {d.provider_response}</div>
+      : d.status === "open" && canAccept(me?.provider_role) && <>
+        <textarea aria-label="Your side" placeholder="Your side: what was done, what was agreed, photos in chat…" value={text} onChange={(e) => setText(e.target.value)} maxLength={1500} />
+        <Action className="btn-dark" disabled={text.trim().length < 10} run={async () => { await post(`/provider/jobs/${j.id}/dispute-response`, { response: text }); toast("Sent to HeyBigTruck"); done(); }}>Send my side</Action></>}
+    <Link className="small" to="/policy/disputes">Dispute & Refund Policy</Link>
+  </div>;
+}
+
 /* ------------------------------ Business profile ------------------------------ */
 export function BusinessProfile() {
   const { me } = useAuth();
@@ -304,7 +327,9 @@ export function BusinessProfile() {
   useEffect(() => { if (b) setF({ name: b.name, businessType: b.business_type, categories: b.categories, about: b.about, city: b.city, state: b.state || "TX", lat: b.lat, lng: b.lng,
     radiusMiles: b.radius_miles, open247: b.open_24_7, hours: b.hours, mobileService: b.mobile_service, brands: b.brands, yearsInBusiness: b.years_in_business, rateGuide: b.rate_guide,
     photos: (b.photos ?? []).map((u: string) => Number(u.split("/").pop())).filter(Boolean), licenseFile: b.license_file, insuranceFile: b.insurance_file,
-    usdot: b.usdot ?? "", insuranceExpiresAt: b.insurance_expires_at ? String(b.insurance_expires_at).slice(0, 10) : null }); }, [b]);
+    usdot: b.usdot ?? "", insuranceExpiresAt: b.insurance_expires_at ? String(b.insurance_expires_at).slice(0, 10) : null,
+    policies: POLICY_KINDS.map((k) => { const p = b.policies?.find((x: any) => x.kind === k.id); return { kind: k.id, fileId: p?.file_id ?? null, expiresAt: p?.expires_at ? String(p.expires_at).slice(0, 10) : null }; }) }); }, [b]);
+  const { config } = useAuth();
   if (loading || !f) return <div className="page"><Loading /></div>;
   const owner = me?.provider_role === "owner";
   const toggle = (k: "categories" | "brands", v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x: string) => x !== v) : [...f[k], v] });
@@ -316,9 +341,10 @@ export function BusinessProfile() {
     <ErrorBox error={err} />
     <fieldset disabled={!owner} style={{ border: "none", padding: 0, margin: 0 }}>
       <div className="field"><label>Business name</label><input value={f.name} onChange={set("name")} /></div>
-      <div className="field"><label>Business type</label><select value={f.businessType} onChange={set("businessType")}>{BUSINESS_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+      <div className="field"><label>Business type</label><select value={f.businessType} onChange={set("businessType")}>{(config.features.extraServices ? BUSINESS_TYPES : BUSINESS_TYPES.filter((x) => (PILOT_BUSINESS_TYPES as readonly string[]).includes(x) || x === b.business_type)).map((t) => <option key={t}>{t}</option>)}</select></div>
       <div className="field"><label>Services ({b.plan_name} plan allows {b.max_categories >= 99 ? "all" : b.max_categories})</label>
-        <div className="chips" style={{ flexWrap: "wrap" }}>{SERVICES.map((s) => <button type="button" key={s.id} className={`chip ${f.categories.includes(s.id) ? "on" : ""}`} onClick={() => toggle("categories", s.id)}>{SERVICE_ICON[s.id]} {s.label}</button>)}</div></div>
+        <div className="chips" style={{ flexWrap: "wrap" }}>{SERVICES.filter((s) => config.features.extraServices || ["repair", "tires", "towing"].includes(s.id) || b.categories.includes(s.id)).map((s) => <button type="button" key={s.id} className={`chip ${f.categories.includes(s.id) ? "on" : ""}`} onClick={() => toggle("categories", s.id)}>{SERVICE_ICON[s.id]} {s.label}</button>)}</div>
+        {!config.features.extraServices && <div className="tiny muted" style={{ marginTop: ".25rem" }}>The pilot covers Repair, Tires and Towing. Parts, rental and financing come later.</div>}</div>
       <div className="field"><label>About</label><textarea value={f.about} onChange={set("about")} maxLength={1500} /></div>
       <div className="row"><div className="field grow"><label>City</label><input value={f.city} onChange={set("city")} /></div><div className="field" style={{ width: 90 }}><label>State</label><input value={f.state} maxLength={2} onChange={set("state")} /></div></div>
       <div className="field"><label>Base location and service area: {f.radiusMiles} miles (plan max {b.plan_radius})</label>
@@ -335,11 +361,17 @@ export function BusinessProfile() {
       <div className="card field"><div className="row between"><h3 style={{ margin: 0 }}>Verification documents</h3>
         <span className={`badge ${b.docs_status === "approved" ? "good" : b.docs_status === "pending" ? "warn" : "bad"}`}>{({ approved: "✓ verified", pending: "under review", rejected: "fix needed", expired: "expired", missing: "missing" } as any)[b.docs_status]}</span></div>
         {b.docs_note && b.docs_status !== "approved" && <div className="alert warn small">{b.docs_note}</div>}
-        <p className="small muted">Upload your business license and proof of insurance (PDF or photo). HeyBigTruck checks them; changes go back to review.</p>
-        <div className="row"><div className="field grow"><label>USDOT number</label><input inputMode="numeric" value={f.usdot} maxLength={8} onChange={set("usdot")} /></div>
-          <div className="field grow"><label>Insurance expires</label><input type="date" value={f.insuranceExpiresAt ?? ""} onChange={(e) => setF({ ...f, insuranceExpiresAt: e.target.value || null })} /></div></div>
+        <p className="small muted">Upload your business license and each insurance policy your services need (PDF or photo), with its expiry date. HeyBigTruck checks them and looks up your USDOT number with FMCSA; changes go back to review.</p>
+        <div className="field"><label>USDOT number</label><input inputMode="numeric" value={f.usdot} maxLength={8} onChange={set("usdot")} /></div>
         <div className="row wrap"><span className="small">License: {f.licenseFile ? "✓ uploaded" : "missing"}</span><PhotoUpload value={[]} max={1} accept="image/*,application/pdf" onChange={([id]) => setF({ ...f, licenseFile: id })} /></div>
-        <div className="row wrap"><span className="small">Insurance: {f.insuranceFile ? "✓ uploaded" : "missing"}</span><PhotoUpload value={[]} max={1} accept="image/*,application/pdf" onChange={([id]) => setF({ ...f, insuranceFile: id })} /></div></div>
+        {POLICY_KINDS.map((k) => { const need = requiredPolicies(f.categories).includes(k.id); const pol = f.policies.find((x: any) => x.kind === k.id);
+          const setPol = (patch: object) => setF({ ...f, policies: f.policies.map((x: any) => x.kind === k.id ? { ...x, ...patch } : x) });
+          if (!need && !pol.fileId) return null;
+          return <div key={k.id} className="card tight" style={{ marginTop: ".5rem" }}>
+            <div className="row between"><span className="small bold">{k.label}{need ? "" : " (optional)"}</span><span className={`small ${pol.fileId ? "good-text" : need ? "bad-text" : "muted"}`}>{pol.fileId ? "✓ uploaded" : "missing"}</span></div>
+            <div className="tiny muted">Needed by: {k.needed}</div>
+            <div className="row wrap" style={{ alignItems: "flex-end" }}><PhotoUpload value={[]} max={1} accept="image/*,application/pdf" onChange={([id]) => setPol({ fileId: id })} />
+              <div className="field" style={{ margin: 0 }}><label>Expires</label><input type="date" value={pol.expiresAt ?? ""} onChange={(e) => setPol({ expiresAt: e.target.value || null })} /></div></div></div>; })}</div>
       {owner && <Action className="btn-primary btn-block btn-big" run={async () => {
         setErr(null);
         try { const r = await put("/provider/business", f); toast(r.radiusCapped ? `Saved. Area capped at ${r.radiusCapped} mi by your plan.` : "Profile saved"); reload(); }
@@ -360,10 +392,21 @@ export function BusinessProfile() {
 
 /* ------------------------------ Plan & billing ------------------------------ */
 export function PlanBilling() {
-  const { me } = useAuth();
+  const { me, config } = useAuth();
   const { data: b, reload } = useApi<any>("/provider/business", ["business"]);
   const { data: plans } = useApi<any[]>("/provider/plans");
   const owner = me?.provider_role === "owner";
+  // D1 pilot: $0 a month. HeyBigTruck earns the platform service fee on jobs paid with Protected Payment.
+  if (!config.features.subscriptions) return <div className="page">
+    <h1>Plan & billing</h1>
+    <div className="card stack"><div className="row between"><h3 style={{ margin: 0 }}>Pilot</h3><div><span className="bold" style={{ fontSize: "1.4rem" }}>$0</span><span className="small muted">/mo</span></div></div>
+      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        <li>No monthly fee and no per-lead fee during the pilot.</li>
+        <li>HeyBigTruck adds its platform service fee to the customer's price on jobs paid in the app. You receive your full quote, minus any discount you agreed to fund.</li>
+        <li>Your level ({b?.plan_name ?? "…"}) sets your service area ({b?.plan_radius ?? "…"} mi) and alert order. HeyBigTruck sets it with you.</li>
+        <li>Payouts for jobs paid with Protected Payment go to your bank once Stripe is connected before launch.</li>
+      </ul></div>
+  </div>;
   return <div className="page">
     <h1>Plan & billing</h1>
     <p className="muted small">One monthly subscription. No per-lead fees. Card only. Prices shown are demo prices.</p>
@@ -382,6 +425,7 @@ export function PlanBilling() {
     <h2>Payment method</h2>
     <div className="card"><p className="small">💳 Credit or debit card. Secure card payments (Stripe) will be connected before launch. No card is charged in the demo.</p>
       <button className="btn" disabled>Add card (coming soon)</button></div>
+    <p className="tiny muted">Plan fees are not refundable except where the law requires. See the <Link to="/policy/disputes">Dispute & Refund Policy</Link>.</p>
   </div>;
 }
 

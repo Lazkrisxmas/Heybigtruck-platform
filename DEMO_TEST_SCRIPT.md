@@ -45,5 +45,17 @@ Use two phones, or one phone plus a computer. On the sign-in page, **Sign in as 
 - [ ] 19. **Settings:** flip a switch (e.g. Discounts off), then check that the customer side changes. Turn it back on.
 - [ ] 20. **Attack lab:** run 2 or 3 scenarios, then open the 50-scenario coverage table.
 
+### Handoff features (added 2026-12-09, about 20 minutes)
+- [ ] 21. **Pilot scope:** as a customer, Home and Search show only Repair, Tires and Towing. Admin → Settings → turn on "Parts, rental and financing", refresh: they come back. Turn it off again.
+- [ ] 22. **Fleet details:** Account → fill company, fleet size and dispatcher. Post a towing request with a Unit # and a VIN (try a wrong VIN first: the button stays off).
+- [ ] 23. **Send to dispatcher:** after the provider quotes, tap "Send to dispatcher", then "Copy link". Open the link in another browser or a private window (type the demo password there). Pay as the dispatcher with "Bank (ACH)". The driver's job shows who paid.
+- [ ] 24. **Money code:** on another job pay with "Fleet money code" (Comdata, any code like CD12345678). Sign in as Fiona Finance → Payments → "Money codes to check" → mark it checked (or reject it and pay by card).
+- [ ] 25. **Dispute:** on a paid job tap "Open a dispute". As the provider, send your side. As Olivia Ops → Disputes → give a partial refund. Check both sides see the decision.
+- [ ] 26. **Receipts:** My requests → Job history → "Download all receipts (CSV)"; open it in Excel or Google Sheets and check Unit # and VIN.
+- [ ] 27. **Texts:** as a provider owner, Account → "Text me urgent requests" → agree. Post an urgent request nearby, then Admin → Texts sent shows the (demo) text.
+- [ ] 28. **Insurance and FMCSA:** as a towing provider, Profile → upload General Liability and On-Hook with dates → Save. As Olivia Ops → Verification → "Check FMCSA" (demo result; USDOT ending in 0 shows "not allowed to operate").
+- [ ] 29. **Español:** on the sign-in screen tap "Español" and walk through a customer request and payment.
+- [ ] 30. **Plan & billing (provider):** shows the $0 pilot. **Policy:** Account → "Dispute & Refund Policy" reads right for your business.
+
 ### What to send back
 For each step: **works**, **confusing**, or **broken**, plus a screenshot if you can. Also note anything a real tow operator or driver in Texas would expect but didn't find.

@@ -4,10 +4,11 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { post, del, ago, usd, when } from "../../api";
 import { useApi, useLocation } from "../../hooks";
 import { useAuth } from "../../auth";
-import { BRANDS, INTAKE_QUESTIONS, INTAKE_SYMPTOMS, SERVICES, TRUCK_TYPES } from "../../../../shared/constants";
+import { BRANDS, INTAKE_QUESTIONS, INTAKE_SYMPTOMS, TRUCK_TYPES, DISPUTE_REASONS, VIN_RE } from "../../../../shared/constants";
+import { t } from "../../i18n";
 import {
   Action, Chat, Countdown, directionsUrl, Empty, ErrorBox, Loading, MapView, PhotoUpload, PinPicker,
-  serviceLabel, SERVICE_ICON, StarInput, Stars, StatusBadge, Timeline, toast, CallButton, PriceBreakdown, PaidInAppNote, TrustBadge, TrustPanel,
+  serviceLabel, SERVICE_ICON, StarInput, Stars, StatusBadge, Timeline, toast, CallButton, PriceBreakdown, PaidInAppNote, TrustBadge, TrustPanel, PayPanel, useServices,
 } from "../../components/ui";
 
 /* ------------------------------ Home ------------------------------ */
@@ -15,12 +16,13 @@ export function CustomerHome() {
   const { me } = useAuth();
   const { data } = useApi<any[]>("/customer/requests", ["request"]);
   const active = data?.filter((r) => ["open", "accepted", "on_the_way", "in_progress"].includes(r.status)) ?? [];
+  const SERVICES = useServices();
   return <div className="page">
-    <h1>Hi {me?.name.split(" ")[0]} 👋</h1>
-    <p className="muted">What does your truck need?</p>
-    <Link to="/request" className="btn btn-primary btn-block btn-big" style={{ margin: ".75rem 0 1rem" }}>🚨 Request help now</Link>
-    <div className="tiles">{SERVICES.map((s) => <Link key={s.id} className="tile" to={`/search?service=${s.id}`}><span className="ico">{SERVICE_ICON[s.id]}</span>{s.label}</Link>)}</div>
-    {active.length > 0 && <><h2>Active requests</h2><div className="list">{active.map((r) => <RequestRow key={r.id} r={r} />)}</div></>}
+    <h1>{t("Hi")} {me?.name.split(" ")[0]} 👋</h1>
+    <p className="muted">{t("What does your truck need?")}</p>
+    <Link to="/request" className="btn btn-primary btn-block btn-big" style={{ margin: ".75rem 0 1rem" }}>{t("🚨 Request help now")}</Link>
+    <div className="tiles">{SERVICES.map((s) => <Link key={s.id} className="tile" to={`/search?service=${s.id}`}><span className="ico">{SERVICE_ICON[s.id]}</span>{t(s.label)}</Link>)}</div>
+    {active.length > 0 && <><h2>{t("Active requests")}</h2><div className="list">{active.map((r) => <RequestRow key={r.id} r={r} />)}</div></>}
     <MyProviders />
   </div>;
 }
@@ -29,7 +31,7 @@ export function CustomerHome() {
 function MyProviders() {
   const { data, reload } = useApi<any[]>("/customer/providers", ["request"]);
   if (!data?.length) return null;
-  return <><h2>Book again</h2><div className="list">{data.map((p) => <div key={p.id} className="card tight row between">
+  return <><h2>{t("Book again")}</h2><div className="list">{data.map((p) => <div key={p.id} className="card tight row between">
     <div><div className="bold">{p.favorite ? "❤️ " : ""}<Link to={`/providers/${p.id}`}>{p.name}</Link></div>
       <div className="small muted">{p.business_type} · {p.jobs_with_me} job{p.jobs_with_me === 1 ? "" : "s"} with you{p.last_job_at ? ` · last ${ago(p.last_job_at)}` : ""}</div>
       <div className="row wrap" style={{ gap: ".3rem", marginTop: ".2rem" }}><TrustBadge t={p.trust} /></div></div>
@@ -65,12 +67,13 @@ export function Search() {
   }, [loc, service, f]);
   const { data, error, loading, reload } = useApi<any[]>(`/public/providers?${qs}`);
   const nav = useNavigate();
+  const SERVICES = useServices();
   return <div className="page">
     <div className="row between"><h1>Find a provider</h1><button className="btn-sm" onClick={ask}>{asking ? "Locating…" : "📍 Use my location"}</button></div>
     <p className="small muted">Near: {loc.label}</p>
     <div className="chips" style={{ marginBottom: ".6rem" }}>
       <button className={`chip ${!service ? "on" : ""}`} onClick={() => setParams({})}>All</button>
-      {SERVICES.map((s) => <button key={s.id} className={`chip ${service === s.id ? "on" : ""}`} onClick={() => setParams({ service: s.id })}>{SERVICE_ICON[s.id]} {s.label}</button>)}
+      {SERVICES.map((s) => <button key={s.id} className={`chip ${service === s.id ? "on" : ""}`} onClick={() => setParams({ service: s.id })}>{SERVICE_ICON[s.id]} {t(s.label)}</button>)}
     </div>
     <div className="chips" style={{ marginBottom: ".6rem" }}>
       <button className={`chip ${f.open247 ? "on" : ""}`} onClick={() => setF({ ...f, open247: !f.open247 })}>Open 24/7</button>
@@ -181,7 +184,10 @@ export function NewRequest() {
   const { loc, ask, asking } = useLocation();
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const here = pin ?? { lat: loc.lat, lng: loc.lng };
-  const [f, setF] = useState({ service: params.get("service") || "repair", truckType: (params.get("truckType") || TRUCK_TYPES[0]) as string, truckDetails: params.get("truckDetails") ?? "", description: "", urgency: "urgent", address: "" });
+  const SERVICES = useServices();
+  const [f, setF] = useState({ service: params.get("service") || "repair", truckType: (params.get("truckType") || TRUCK_TYPES[0]) as string, truckDetails: params.get("truckDetails") ?? "", description: "", urgency: "urgent", address: "",
+    unitNumber: params.get("unitNumber") ?? "", vin: params.get("vin") ?? "" });
+  const vinBad = f.vin !== "" && !VIN_RE.test(f.vin);
   const [intake, setIntake] = useState<{ symptoms: string[]; canMove: boolean | null; loaded: boolean | null; safeSpot: boolean | null }>({ symptoms: [], canMove: null, loaded: null, safeSpot: null });
   const toggleSymptom = (x: string) => setIntake({ ...intake, symptoms: intake.symptoms.includes(x) ? intake.symptoms.filter((y) => y !== x) : [...intake.symptoms, x] });
   const [photos, setPhotos] = useState<number[]>([]);
@@ -190,7 +196,7 @@ export function NewRequest() {
   const nav = useNavigate();
   const set = (k: keyof typeof f) => (e: any) => setF({ ...f, [k]: e.target.value });
   return <div className="page">
-    <h1>{provider ? `Request ${provider.name}` : "Request help"}</h1>
+    <h1>{provider ? `Request ${provider.name}` : t("Request help")}</h1>
     <p className="muted small">{provider ? "This goes to this provider only. If they don't accept in time, you can send it to everyone nearby." : "Nearby providers get an alert. The first one to accept takes the job."}</p>
     <ErrorBox error={err} />
     <form onSubmit={async (e) => {
@@ -204,25 +210,30 @@ export function NewRequest() {
         nav(`/requests/${r.id}`);
       } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
     }}>
-      <div className="field"><label>How urgent?</label><div className="seg">
-        <button type="button" className={f.urgency === "urgent" ? "on" : ""} onClick={() => setF({ ...f, urgency: "urgent" })}>🚨 Urgent (roadside)</button>
-        <button type="button" className={f.urgency === "planned" ? "on" : ""} onClick={() => setF({ ...f, urgency: "planned" })}>📅 Planned</button></div>
-        <div className="tiny muted" style={{ marginTop: ".25rem" }}>{f.urgency === "urgent" ? "Providers have 10 minutes to accept." : "Providers have 24 hours to accept."}</div></div>
-      <div className="field"><label htmlFor="svc">Service</label><select id="svc" value={f.service} onChange={set("service")}>{SERVICES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>
-      <div className="field"><label htmlFor="tt">Truck type</label><select id="tt" value={f.truckType} onChange={set("truckType")}>{TRUCK_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
-      <div className="field"><label htmlFor="td">Year, make, model (optional)</label><input id="td" placeholder="2019 Freightliner Cascadia" value={f.truckDetails} onChange={set("truckDetails")} maxLength={200} /></div>
-      <div className="field"><label>What's happening? (tap all that fit)</label>
+      <div className="field"><label>{t("How urgent?")}</label><div className="seg">
+        <button type="button" className={f.urgency === "urgent" ? "on" : ""} onClick={() => setF({ ...f, urgency: "urgent" })}>{t("🚨 Urgent (roadside)")}</button>
+        <button type="button" className={f.urgency === "planned" ? "on" : ""} onClick={() => setF({ ...f, urgency: "planned" })}>{t("📅 Planned")}</button></div>
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>{f.urgency === "urgent" ? t("Providers have 10 minutes to accept.") : t("Providers have 24 hours to accept.")}</div></div>
+      <div className="field"><label htmlFor="svc">{t("Service")}</label><select id="svc" value={f.service} onChange={set("service")}>{SERVICES.map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}</select></div>
+      <div className="field"><label htmlFor="tt">{t("Truck type")}</label><select id="tt" value={f.truckType} onChange={set("truckType")}>{TRUCK_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
+      <div className="field"><label htmlFor="td">{t("Year, make, model (optional)")}</label><input id="td" placeholder="2019 Freightliner Cascadia" value={f.truckDetails} onChange={set("truckDetails")} maxLength={200} /></div>
+      <div className="row">
+        <div className="field" style={{ width: 130 }}><label htmlFor="un">{t("Unit # (optional)")}</label><input id="un" placeholder="T-114" value={f.unitNumber} onChange={set("unitNumber")} maxLength={20} /></div>
+        <div className="field grow"><label htmlFor="vin">{t("VIN (optional)")}</label><input id="vin" autoCapitalize="characters" spellCheck={false} value={f.vin} maxLength={17}
+          onChange={(e) => setF({ ...f, vin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })} aria-invalid={vinBad} /></div></div>
+      <div className="tiny muted" style={{ marginTop: "-.4rem", marginBottom: ".6rem" }}>{vinBad ? <span className="bad-text">VIN must be 17 letters and numbers (no I, O or Q).</span> : t("17 characters. Goes on the receipt so your fleet can match the invoice.")}</div>
+      <div className="field"><label>{t("What's happening? (tap all that fit)")}</label>
         <div className="chips" style={{ flexWrap: "wrap" }}>{(INTAKE_SYMPTOMS[f.service] ?? []).map((x) => <button type="button" key={x} className={`chip ${intake.symptoms.includes(x) ? "on" : ""}`} onClick={() => toggleSymptom(x)}>{x}</button>)}</div>
-        <div className="tiny muted" style={{ marginTop: ".25rem" }}>This helps the provider bring the right parts and tools the first time.</div></div>
-      {INTAKE_QUESTIONS.map((qq) => <div key={qq.id} className="field row between"><span className="small bold">{qq.label}</span>
-        <div className="seg" style={{ width: 150 }}>{[true, false].map((v) => <button type="button" key={String(v)} className={intake[qq.id] === v ? "on" : ""} onClick={() => setIntake({ ...intake, [qq.id]: intake[qq.id] === v ? null : v })}>{v ? "Yes" : "No"}</button>)}</div></div>)}
-      <div className="field"><label htmlFor="ds">What's wrong?</label><textarea id="ds" required minLength={5} maxLength={2000} placeholder="Blowout on steer tire, parked on the shoulder." value={f.description} onChange={set("description")} /></div>
-      <div className="field"><label>Photos (optional)</label><PhotoUpload value={photos} onChange={setPhotos} /></div>
-      <div className="field"><div className="row between"><label>Where is the truck?</label><button type="button" className="btn-sm" onClick={() => { setPin(null); ask(); }}>{asking ? "Locating…" : "📍 Use GPS"}</button></div>
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>{t("This helps the provider bring the right parts and tools the first time.")}</div></div>
+      {INTAKE_QUESTIONS.map((qq) => <div key={qq.id} className="field row between"><span className="small bold">{t(qq.label)}</span>
+        <div className="seg" style={{ width: 150 }}>{[true, false].map((v) => <button type="button" key={String(v)} className={intake[qq.id] === v ? "on" : ""} onClick={() => setIntake({ ...intake, [qq.id]: intake[qq.id] === v ? null : v })}>{v ? t("Yes") : t("No")}</button>)}</div></div>)}
+      <div className="field"><label htmlFor="ds">{t("What's wrong?")}</label><textarea id="ds" required minLength={5} maxLength={2000} placeholder="Blowout on steer tire, parked on the shoulder." value={f.description} onChange={set("description")} /></div>
+      <div className="field"><label>{t("Photos (optional)")}</label><PhotoUpload value={photos} onChange={setPhotos} /></div>
+      <div className="field"><div className="row between"><label>{t("Where is the truck?")}</label><button type="button" className="btn-sm" onClick={() => { setPin(null); ask(); }}>{asking ? t("Locating…") : t("📍 Use GPS")}</button></div>
         <PinPicker lat={here.lat} lng={here.lng} onChange={(lat, lng) => setPin({ lat, lng })} />
-        <div className="tiny muted" style={{ marginTop: ".25rem" }}>Tap the map to move the pin. Your exact spot and phone are shared only with the provider who accepts.</div></div>
-      <div className="field"><label htmlFor="ad">Landmark or address (optional)</label><input id="ad" placeholder="I-20 WB near exit 470, Pilot fuel island" value={f.address} onChange={set("address")} maxLength={200} /></div>
-      <button className="btn-primary btn-block btn-big" disabled={busy}>{busy ? "Sending…" : provider ? "Send to this provider" : "Send to nearby providers"}</button>
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>{t("Tap the map to move the pin. Your exact spot and phone are shared only with the provider who accepts.")}</div></div>
+      <div className="field"><label htmlFor="ad">{t("Landmark or address (optional)")}</label><input id="ad" placeholder="I-20 WB near exit 470, Pilot fuel island" value={f.address} onChange={set("address")} maxLength={200} /></div>
+      <button className="btn-primary btn-block btn-big" disabled={busy || vinBad}>{busy ? t("Sending…") : provider ? t("Send to this provider") : t("Send to nearby providers")}</button>
     </form>
   </div>;
 }
@@ -234,10 +245,10 @@ export function MyRequests() {
   const isActive = (r: any) => ["open", "accepted", "on_the_way", "in_progress"].includes(r.status);
   const list = data?.filter((r) => tab === "active" ? isActive(r) : !isActive(r)) ?? [];
   return <div className="page">
-    <h1>My requests</h1>
-    <div className="seg" style={{ marginBottom: ".75rem" }}><button className={tab === "active" ? "on" : ""} onClick={() => setTab("active")}>Active</button><button className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>Job history</button></div>
+    <div className="row between"><h1>{t("My requests")}</h1>{tab === "history" && <a className="btn btn-sm" href="/api/customer/receipts.csv" download>{t("⬇️ Download all receipts (CSV)")}</a>}</div>
+    <div className="seg" style={{ marginBottom: ".75rem" }}><button className={tab === "active" ? "on" : ""} onClick={() => setTab("active")}>{t("Active")}</button><button className={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>{t("Job history")}</button></div>
     <ErrorBox error={error} retry={reload} />
-    {loading ? <Loading /> : !list.length ? <Empty icon="🚚" title={tab === "active" ? "No active requests" : "No past jobs yet"}><Link to="/request">Request help</Link></Empty>
+    {loading ? <Loading /> : !list.length ? <Empty icon="🚚" title={tab === "active" ? t("No active requests") : t("No past jobs yet")}><Link to="/request">{t("Request help")}</Link></Empty>
       : <div className="list">{list.map((r) => <RequestRow key={r.id} r={r} />)}</div>}
   </div>;
 }
@@ -256,9 +267,9 @@ export function RequestDetail() {
   if (error || !r) return <div className="page"><ErrorBox error={error ?? "Not found"} /></div>;
   const active = ["accepted", "on_the_way", "in_progress"].includes(r.status);
   return <div className="page">
-    <Link to="/requests" className="small">← My requests</Link>
+    <Link to="/requests" className="small">{t("← My requests")}</Link>
     <div className="row between" style={{ marginTop: ".5rem" }}><h1>{SERVICE_ICON[r.service]} {serviceLabel(r.service)}</h1><StatusBadge status={r.status} /></div>
-    <div className="muted small">{r.truck_type}{r.truck_details ? ` · ${r.truck_details}` : ""} · {r.urgency === "urgent" ? "Urgent" : "Planned"} · {when(r.created_at)}</div>
+    <div className="muted small">{r.truck_type}{r.truck_details ? ` · ${r.truck_details}` : ""}{r.unit_number ? ` · ${t("Unit #")} ${r.unit_number}` : ""}{r.vin ? ` · VIN ${r.vin}` : ""} · {r.urgency === "urgent" ? "Urgent" : "Planned"} · {when(r.created_at)}</div>
     <p>{r.description}</p>
 
     {r.status === "open" && <div className="alert info">
@@ -307,22 +318,26 @@ export function RequestDetail() {
     </div>}
 
     {r.provider && (r.quote || active) && <div className="card" style={{ marginTop: "1rem" }}>
-      <h3>Price & payment</h3>
-      {r.payment ? <><div className="alert ok small">✅ Paid {usd(r.payment.total_cents)} in the app · {r.payment.card_brand} ····{r.payment.card_last4}{r.payment.simulated ? " (demo, no real charge)" : ""}</div>
+      <h3>{t("Price & payment")}</h3>
+      {r.payment ? <><PaymentStatus p={r.payment} />
           {r.quote && <PriceBreakdown b={r.quote} view="customer" />}
-          <Link className="btn btn-sm" style={{ marginTop: ".5rem" }} to={`/requests/${r.id}/receipt`}>🧾 Receipt</Link></>
+          <Link className="btn btn-sm" style={{ marginTop: ".5rem" }} to={`/requests/${r.id}/receipt`}>{t("🧾 Receipt")}</Link></>
         : r.quote?.status === "sent" ? <>
           {r.quote.jump_percent >= (config.features.priceJumpPercent ?? 25) && <div className="alert warn small" role="alert">⚠️ This price is <b>{r.quote.jump_percent}% higher</b> than the first quote ({usd(r.first_quote_cents)}). You don't have to accept it: ask for a new quote, or report a problem if you feel pressured.</div>}
           <PriceBreakdown b={r.quote} view="customer" />
-          {r.quote.note && <p className="small" style={{ marginTop: ".4rem" }}>Included: {r.quote.note}</p>}
-          {config.features.payments ? <Action className="btn-primary btn-block btn-big" confirm={`Pay ${usd(r.quote.total_cents)} now? (Demo: test card, no real charge)`} run={async () => {
-            await post(`/customer/requests/${r.id}/quotes/${r.quote.id}/pay`, { expectedTotalCents: r.quote.total_cents }); toast("Paid. Thank you!"); reload();
-          }}>Approve & pay {usd(r.quote.total_cents)}</Action>
-            : <div className="alert info small">In-app payment is paused right now. This price stays on record here; settle it with the provider.</div>}
-          <Action className="btn-link" run={async () => { await post(`/customer/requests/${r.id}/quotes/${r.quote.id}/decline`); toast("We asked the provider for a new quote"); reload(); }}>Ask for a new quote</Action>
-        </> : <p className="small muted">The provider will send a price here. You approve and pay in the app.</p>}
+          {r.quote.note && <p className="small" style={{ marginTop: ".4rem" }}>{t("Included:")} {r.quote.note}</p>}
+          {r.pay_link && <div className="alert info small">⏳ <b>{t("Awaiting dispatcher payment")}</b> · link sent to {r.pay_link.sent_to_name} {ago(r.pay_link.created_at)}{r.pay_link.opened_at ? " · opened" : " · not opened yet"}. You can still pay here yourself.</div>}
+          {config.features.payments ? <>
+            <PayPanel total={r.quote.total_cents} onPay={async (body) => {
+              const out = await post(`/customer/requests/${r.id}/quotes/${r.quote.id}/pay`, body); toast(out.pending ? t("Payment sent. HeyBigTruck is checking the money code.") : t("Paid. Thank you!")); reload(); }} />
+            <SendToDispatcher r={r} done={reload} />
+          </> : <div className="alert info small">In-app payment is paused right now. This price stays on record here; settle it with the provider.</div>}
+          <Action className="btn-link" run={async () => { await post(`/customer/requests/${r.id}/quotes/${r.quote.id}/decline`); toast("We asked the provider for a new quote"); reload(); }}>{t("Ask for a new quote")}</Action>
+        </> : <p className="small muted">{t("The provider will send a price here. You approve and pay in the app.")}</p>}
       <PaidInAppNote />
     </div>}
+
+    {r.payment && <DisputeBox r={r} done={reload} />}
 
     {r.status === "done" && !r.reviewed && <div className="card" style={{ marginTop: "1rem" }}>
       <h3>Rate {r.provider?.name}</h3>
@@ -353,6 +368,59 @@ export function RequestDetail() {
         ? <button className="btn-bad" onClick={() => setCancelling(true)}>Cancel request</button>
         : <Action className="btn-bad" confirm="Cancel this request?" run={async () => { await post(`/customer/requests/${r.id}/cancel`); reload(); }}>Cancel request</Action>)}
     </div>
+  </div>;
+}
+
+/** Payment line under "Price & payment": Protected Payment, method, who paid, check status, refunds. */
+export function PaymentStatus({ p }: { p: any }) {
+  const who = p.payer === "dispatcher" ? ` · paid by dispatcher ${p.payer_name}` : "";
+  if (p.status === "pending_verification") return <div className="alert warn small">⏳ {usd(p.total_cents)} · {p.card_brand}{who}. {t("HeyBigTruck checks every money code with the issuer before the provider is paid. This usually takes a few minutes.")}</div>;
+  return <div className="alert ok small">✅ {t("🔒 Protected Payment")} · {usd(p.total_cents)} · {p.card_brand}{p.card_last4 ? ` ····${p.card_last4}` : ""}{who}{p.simulated ? " (demo, no real charge)" : ""}
+    {p.refunded_cents > 0 && <div><b>Refunded {usd(p.refunded_cents)}</b></div>}</div>;
+}
+
+/** H10: the driver sends the quote to the fleet's dispatcher, who pays from a one-time link (no account). */
+function SendToDispatcher({ r, done }: { r: any; done: () => void }) {
+  const { me } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ name: me?.dispatcher_name ?? "", phone: me?.dispatcher_phone ?? "" });
+  const [link, setLink] = useState<string | null>(null);
+  if (!open) return <button className="btn btn-block" style={{ marginTop: ".5rem" }} onClick={() => setOpen(true)}>{r.pay_link ? t("Send a new link") : t("📤 Send to dispatcher")}</button>;
+  return <div className="card tight stack" style={{ marginTop: ".5rem" }}>
+    <div className="bold">{t("📤 Send to dispatcher")}</div>
+    <div className="tiny muted">{t("Your dispatcher pays from this link. No account needed. It works once and expires in 24 hours.")}</div>
+    {link ? <>
+      <input readOnly value={link} aria-label="Payment link" onFocus={(e) => e.target.select()} />
+      <div className="row"><button className="btn btn-primary" onClick={async () => { await navigator.clipboard?.writeText(link); toast(t("Link copied")); }}>{t("Copy link")}</button>
+        <button className="btn" onClick={() => { setOpen(false); setLink(null); done(); }}>{t("Close")}</button></div>
+    </> : <>
+      <div className="field" style={{ margin: 0 }}><label htmlFor="dn">{t("Dispatcher's name")}</label><input id="dn" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} /></div>
+      <div className="field" style={{ margin: 0 }}><label htmlFor="dp">{t("Dispatcher's mobile (to text the link)")}</label><input id="dp" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} maxLength={30} /></div>
+      <div className="row"><Action className="btn-dark" disabled={f.name.trim().length < 2} run={async () => {
+        const out = await post(`/customer/requests/${r.id}/quotes/${r.quote.id}/pay-link`, f); setLink(out.url); toast(out.texted ? "Link created and texted" : "Link created"); }}>{t("Create payment link")}</Action>
+        <button className="btn" onClick={() => setOpen(false)}>{t("Close")}</button></div></>}
+  </div>;
+}
+
+/** D2: open a dispute within 7 days of paying; see the decision. */
+function DisputeBox({ r, done }: { r: any; done: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState(""); const [details, setDetails] = useState("");
+  const d = r.dispute;
+  if (d) return <div className="card" style={{ marginTop: "1rem" }}><h3>{t("Dispute & Refund Policy")}</h3>
+    <div className="small">You disputed: <b>{t(d.reason)}</b> · {when(d.created_at)}</div>
+    {d.status === "open" ? <div className="alert info small" style={{ marginTop: ".4rem" }}>{t("Dispute open. HeyBigTruck is reviewing it and will decide within 5 business days.")}</div>
+      : <div className={`alert ${d.status === "denied" ? "warn" : "ok"} small`} style={{ marginTop: ".4rem" }}>
+        <b>{d.status === "refund_full" ? "Full refund" : d.status === "refund_partial" ? `Partial refund ${usd(d.refund_cents)}` : "No refund"}</b> · {d.decision_note}</div>}</div>;
+  if (!r.payment.dispute_open_window) return null;
+  return <div className="card" style={{ marginTop: "1rem" }}>
+    {!open ? <button className="btn-link small" onClick={() => setOpen(true)}>⚖️ {t("Something wrong with this job?")} {t("Open a dispute")}</button>
+      : <div className="stack"><div className="bold small">{t("What went wrong?")}</div>
+        <div className="chips" style={{ flexWrap: "wrap" }}>{DISPUTE_REASONS.map((x) => <button key={x} type="button" className={`chip ${reason === x ? "on" : ""}`} onClick={() => setReason(x)}>{t(x)}</button>)}</div>
+        <textarea aria-label={t("Tell us what happened")} placeholder={t("Tell us what happened")} value={details} onChange={(e) => setDetails(e.target.value)} maxLength={1500} />
+        <div className="tiny muted">See the <Link to="/policy/disputes">{t("Dispute & Refund Policy")}</Link>. The provider's payout waits while we review.</div>
+        <div className="row"><Action className="btn-dark" disabled={!reason || details.trim().length < 10} run={async () => { await post(`/customer/requests/${r.id}/dispute`, { reason, details }); toast("Dispute sent"); setOpen(false); done(); }}>{t("Send dispute")}</Action>
+          <button className="btn" onClick={() => setOpen(false)}>{t("Close")}</button></div></div>}
   </div>;
 }
 
@@ -392,19 +460,24 @@ export function Receipt() {
   if (loading) return <div className="page"><Loading /></div>;
   if (error || !r) return <div className="page"><ErrorBox error={error ?? "Not found"} /></div>;
   return <div className="page">
-    <Link to={`/requests/${r.id}`} className="small hide-print">← Back to the job</Link>
+    <Link to={`/requests/${r.id}`} className="small hide-print">{t("← Back to the job")}</Link>
     <div className="card" style={{ marginTop: ".5rem" }}>
-      <div className="row between"><h1 style={{ margin: 0 }}>Receipt</h1><span className="small muted">{r.receipt_no}</span></div>
-      <div className="small muted">Paid {when(r.payment.created_at)} · {r.payment.card_brand} ····{r.payment.card_last4}{r.payment.simulated ? " · DEMO, no real charge" : ""}</div>
+      <div className="row between"><h1 style={{ margin: 0 }}>{t("Receipt")}</h1><span className="small muted">{r.receipt_no}</span></div>
+      <div className="small muted">{t("🔒 Protected Payment")} · {when(r.payment.created_at)} · {r.payment.card_brand}{r.payment.card_last4 ? ` ····${r.payment.card_last4}` : ""}{r.payment.simulated ? " · DEMO, no real charge" : ""}</div>
+      {r.payment.status === "pending_verification" && <div className="alert warn small">Money code waiting for a HeyBigTruck check.</div>}
       <hr className="divider" />
-      <div className="small"><b>Billed to:</b> {r.customer_name}{r.customer_company ? `, ${r.customer_company}` : ""}</div>
-      <div className="small"><b>Provider:</b> {r.provider_name} · {r.provider_city}, {r.provider_state}</div>
-      <div className="small"><b>Job:</b> {serviceLabel(r.service)} · {r.truck_type}{r.truck_details ? ` · ${r.truck_details}` : ""} · request #{r.id}{r.completed_at ? ` · completed ${when(r.completed_at)}` : ""}</div>
-      {r.quote?.note && <div className="small"><b>Included:</b> {r.quote.note}</div>}
+      <div className="small"><b>{t("Billed to:")}</b> {r.customer_name}{r.customer_company ? `, ${r.customer_company}` : ""}</div>
+      {r.payment.payer === "dispatcher" && <div className="small"><b>{t("Paid by:")}</b> {r.payment.payer_name} (dispatcher)</div>}
+      <div className="small"><b>{t("Provider:")}</b> {r.provider_name} · {r.provider_city}, {r.provider_state}</div>
+      <div className="small"><b>{t("Job:")}</b> {serviceLabel(r.service)} · request #{r.id}{r.completed_at ? ` · completed ${when(r.completed_at)}` : ""}</div>
+      <div className="small"><b>{t("Truck:")}</b> {r.truck_type}{r.truck_details ? ` · ${r.truck_details}` : ""}{r.unit_number ? ` · ${t("Unit #")} ${r.unit_number}` : ""}{r.vin ? ` · VIN ${r.vin}` : ""}</div>
+      {r.quote?.note && <div className="small"><b>{t("Included:")}</b> {r.quote.note}</div>}
       <hr className="divider" />
       <PriceBreakdown b={r.quote} view="customer" />
-      <p className="tiny muted">Paid through HeyBigTruck. Keep this receipt for your records. Questions: contact HeyBigTruck support with the receipt number.</p>
-      <button className="btn hide-print" onClick={() => window.print()}>Print or save as PDF</button>
+      {r.payment.refunded_cents > 0 && <div className="row between small bold"><span>Refunded</span><span>−{usd(r.payment.refunded_cents)}</span></div>}
+      <p className="tiny muted">Paid through HeyBigTruck with Protected Payment. Keep this receipt for your records. Questions: contact HeyBigTruck support with the receipt number.</p>
+      <div className="row wrap hide-print"><button className="btn" onClick={() => window.print()}>{t("Print or save as PDF")}</button>
+        <a className="btn" href={`/api/customer/requests/${r.id}/receipt.csv`} download>{t("⬇️ Download CSV")}</a></div>
     </div>
   </div>;
 }

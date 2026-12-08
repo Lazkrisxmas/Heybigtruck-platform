@@ -72,7 +72,7 @@ export async function loadUser(req: Request, _res: Response, next: NextFunction)
     const t = req.cookies?.[SID];
     if (t && typeof t === "string" && t.length < 100) {
       const u = await one<SessionUser & { blocked: boolean }>(
-        `SELECT u.id,u.kind,u.name,u.email,u.phone,u.admin_role,u.provider_id,u.provider_role,u.company,u.is_demo,u.blocked
+        `SELECT u.id,u.kind,u.name,u.email,u.phone,u.admin_role,u.provider_id,u.provider_role,u.company,u.is_demo,u.blocked,u.locale,u.fleet_size,u.dispatcher_name,u.dispatcher_phone,u.dispatcher_email,(u.sms_alerts_consent_at IS NOT NULL) AS sms_alerts
            FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, [sha256(t)]);
       if (u && !u.blocked) { const { blocked: _b, ...rest } = u; req.user = rest; }
     }

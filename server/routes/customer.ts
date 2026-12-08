@@ -7,13 +7,16 @@ import { requireKind } from "../lib/auth.ts";
 import { miles, milesSql } from "../lib/geo.ts";
 import { trustFor } from "../lib/trust.ts";
 import { alertProviders, createOffers, expiresFor } from "../lib/dispatch.ts";
+import { textDispatcher, textUrgentAlerts } from "../lib/sms.ts";
+import crypto from "node:crypto";
 import { toAdmins, toProvider, toUser } from "../lib/realtime.ts";
 import { audit } from "../lib/auth.ts";
 import { config } from "../config.ts";
 import { providerDiscountBadges } from "../lib/pricing.ts";
 import { getSettings } from "../lib/settings.ts";
 import { addFlag, enforced, requestRisk, userRisk } from "../lib/risk.ts";
-import { INTAKE_SYMPTOMS, SERVICE_IDS, TRUCK_TYPES } from "../../shared/constants.ts";
+import { INTAKE_SYMPTOMS, SERVICE_IDS, TRUCK_TYPES, PILOT_SERVICE_IDS, VIN_RE, DISPUTE_REASONS, DISPUTE_WINDOW_DAYS } from "../../shared/constants.ts";
+import { assertPaymentsOpen, payBody, recordPayment } from "../lib/payments.ts";
 
 /* ------------------------------ Public: search + profiles ------------------------------ */
 export const publicRouter = Router();
@@ -39,6 +42,11 @@ publicRouter.get("/providers", h(async (req, res) => {
   const where = ["p.status='approved'", "p.subscription IN ('trial','active')", `${dist} <= $3`];
   const params: unknown[] = [f.lat, f.lng, f.maxMiles];
   if (f.service) { params.push(f.service); where.push(`$${params.length} = ANY(p.categories)`); }
+  // D3 pilot: only Repair / Tires / Towing businesses show while the extra services switch is off.
+  if (!(await getSettings()).extra_services_enabled) {
+    if (f.service && !PILOT_SERVICE_IDS.includes(f.service)) { res.json([]); return; }
+    params.push(PILOT_SERVICE_IDS); where.push(`p.categories && $${params.length}::text[]`);
+  }
   if (f.open247 === "1") where.push("p.open_24_7");
   if (f.mobile === "1") where.push("p.mobile_service");
   if (f.verified === "1") where.push("p.docs_status='approved'");
@@ -93,6 +101,9 @@ const newRequest = z.object({
   service: z.enum(SERVICE_IDS),
   truckType: z.enum(TRUCK_TYPES),
   truckDetails: z.string().trim().max(200).default(""),
+  // H12 fleet fields (optional): VIN must be a real 17-character VIN; unit # is the fleet's own truck number.
+  vin: z.string().trim().toUpperCase().refine((v) => v === "" || VIN_RE.test(v), "VIN must be 17 letters and numbers (no I, O or Q)").default(""),
+  unitNumber: z.string().trim().max(20).regex(/^[A-Za-z0-9 #\-\/]*$/, "Unit # can use letters, numbers, - and /").default(""),
   description: z.string().trim().min(5, "Tell providers what's wrong (5+ characters)").max(2000),
   urgency: z.enum(["urgent", "planned"]),
   lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
@@ -110,6 +121,8 @@ const newRequest = z.object({
 customerRouter.post("/requests", postLimiter, h(async (req, res) => {
   const b = parse(newRequest, req.body);
   if (b.mode === "direct" && !b.providerId) throw bad("Pick a provider.");
+  if (!PILOT_SERVICE_IDS.includes(b.service) && !(await getSettings()).extra_services_enabled)
+    throw new HttpError(400, "HeyBigTruck covers Repair, Tires and Towing right now. Parts, rental and financing are coming later.", "service_unavailable");
   const bogus = b.intake.symptoms.filter((x) => !INTAKE_SYMPTOMS[b.service]?.includes(x));
   if (bogus.length) throw bad("Pick symptoms from the list.");
   const settings = await getSettings();
@@ -144,16 +157,17 @@ customerRouter.post("/requests", postLimiter, h(async (req, res) => {
   }
   const out = await tx(async (c) => {
     const r = await c.query(`INSERT INTO requests(customer_id,mode,target_provider_id,service,truck_type,truck_details,description,urgency,lat,lng,address,photos,expires_at,
-          intake,device_lat,device_lng,location_flag)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+          intake,device_lat,device_lng,location_flag,vin,unit_number)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       [req.user!.id, b.mode, b.mode === "direct" ? b.providerId : null, b.service, b.truckType, b.truckDetails, b.description, b.urgency, b.lat, b.lng, b.address, b.photos, expiresFor(b.urgency),
-       b.intake, b.deviceLat ?? null, b.deviceLng ?? null, locationFlag]);
+       b.intake, b.deviceLat ?? null, b.deviceLng ?? null, locationFlag, b.vin, b.unitNumber]);
     const row = r.rows[0];
     await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'open',$2,$3)", [row.id, req.user!.id, b.mode === "direct" ? "Sent to one provider" : "Sent to nearby providers"]);
     const offers = await createOffers(c, row);
     return { row, offers };
   });
   alertProviders(out.row.id, out.offers);
+  if (b.urgency === "urgent") await textUrgentAlerts(out.row, out.offers);
   if (locationFlag.startsWith("mismatch")) toAdmins("flag", { requestId: out.row.id });
   if (locationFlag) await addFlag(locationFlag === "no_gps" ? "no_gps" : "location_mismatch", { requestId: out.row.id, userId: req.user!.id,
     detail: locationFlag === "no_gps" ? "No phone location" : "Pin " + locationFlag.replace("mismatch:", "") + " mi from phone" });
@@ -188,7 +202,11 @@ customerRouter.get("/requests/:id", h(async (req, res) => {
   const target = r.target_provider_id ? await one("SELECT id, name FROM providers WHERE id=$1", [r.target_provider_id]) : null;
   const alerted = await one<{ n: number }>("SELECT count(*)::int n FROM request_offers WHERE request_id=$1 AND notify_at<=now()", [id]);
   const quote = await one("SELECT * FROM quotes WHERE request_id=$1 AND status IN ('sent','paid') ORDER BY created_at DESC LIMIT 1", [id]);
-  const payment = await one("SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, status, created_at FROM payments WHERE request_id=$1", [id]);
+  const payment = await one(`SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, status, created_at, method, payer, payer_name, parts, refunded_cents,
+      created_at > now() - make_interval(days => $2) AS dispute_open_window FROM payments WHERE request_id=$1`, [id, DISPUTE_WINDOW_DAYS]);
+  const payLink = await one(`SELECT sent_to_name, sent_to, expires_at, opened_at, created_at FROM pay_links
+      WHERE request_id=$1 AND paid_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1`, [id]);
+  const dispute = await one("SELECT reason, details, status, refund_cents, decision_note, provider_response, created_at, decided_at FROM disputes WHERE request_id=$1", [id]);
   // F6: what showed up (arrival photo) next to the verified truck it was declared as.
   const arrivalAsset = r.arrival_asset_id ? await one(`SELECT a.id, a.title, a.year, a.make, a.model, a.status,
       (SELECT ph.file_id FROM asset_photos ph WHERE ph.asset_id=a.id AND ph.shot IN ('front','side','equipment') ORDER BY ph.id LIMIT 1) AS photo_id
@@ -198,7 +216,7 @@ customerRouter.get("/requests/:id", h(async (req, res) => {
   const myReport = await one("SELECT detail, status, created_at FROM risk_flags WHERE kind='customer_report' AND request_id=$1 LIMIT 1", [id]);
   const favorite = r.accepted_provider_id ? !!(await one("SELECT 1 FROM favorites WHERE customer_id=$1 AND provider_id=$2", [req.user!.id, r.accepted_provider_id])) : false;
   const trust = r.accepted_provider_id ? (await trustFor([r.accepted_provider_id])).get(r.accepted_provider_id) ?? null : null;
-  res.json({ ...r, events, provider: provider && { ...provider, trust }, target_provider: target, providers_alerted: alerted?.n ?? 0, quote, payment, tracking, arrival_asset: arrivalAsset, favorite, my_report: myReport,
+  res.json({ ...r, events, provider: provider && { ...provider, trust }, target_provider: target, providers_alerted: alerted?.n ?? 0, quote, payment, pay_link: payLink, dispute, tracking, arrival_asset: arrivalAsset, favorite, my_report: myReport,
     first_quote_cents: firstQuote?.quote_cents ?? null, arrival_far: arrivalFar });
 }));
 
@@ -245,40 +263,33 @@ customerRouter.post("/requests/:id/broadcast", h(async (req, res) => {
 }));
 
 /**
- * Approve the provider's quote and pay by card in the app (V3). The amount charged is the server's snapshot, never a client value.
- * Demo: the card payment is simulated and no card data is collected. Live: refused until Stripe is connected.
+ * Approve the provider's quote and pay with Protected Payment (V3, H15/H16). The amount charged is the server's snapshot, never a client value.
+ * Demo: simulated and no card data is collected. Live: refused until Stripe is connected.
  */
 customerRouter.post("/requests/:id/quotes/:qid/pay", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
   const qid = parse(z.coerce.number().int().positive(), req.params.qid);
-  const b = parse(z.object({ expectedTotalCents: z.number().int().min(0) }), req.body);
-  if (!(await getSettings()).payments_enabled) throw new HttpError(409, "In-app payments are turned off right now. Settle the price with the provider.", "payments_off");
-  if (!config.demoMode) throw new HttpError(503, "Card payments aren't connected yet.", "payments_off");
-  const out = await tx(async (c) => {
-    const r = await c.query(`SELECT qt.* FROM requests r JOIN quotes qt ON qt.request_id=r.id
-        WHERE r.id=$1 AND r.customer_id=$2 AND qt.id=$3 AND r.status IN ('accepted','on_the_way','in_progress') FOR UPDATE OF qt`, [id, req.user!.id, qid]);
-    const qt = r.rows[0];
-    if (!qt) throw notFound("Quote not found.");
-    if (qt.status !== "sent") throw conflict(qt.status === "paid" ? "This quote is already paid." : "This quote was replaced. Please review the new one.");
-    if (qt.total_cents !== b.expectedTotalCents) throw conflict("The price changed. Please review the quote again.");
-    await c.query("UPDATE quotes SET status='paid', decided_at=now() WHERE id=$1", [qid]);
-    await c.query(`INSERT INTO payments(request_id,quote_id,customer_id,provider_id,total_cents,provider_payout_cents,platform_cents,discount_cents,card_brand,card_last4,simulated)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Test card','4242',true)`,
-      [id, qid, req.user!.id, qt.provider_id, qt.total_cents, qt.provider_payout_cents, qt.platform_cents, qt.discount_cents]);
-    await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'paid',$2,$3)", [id, req.user!.id, `Paid $${(qt.total_cents / 100).toFixed(2)} in the app`]);
-    return qt;
-  });
-  await audit(req.user!.id, "payment.paid", `request:${id}`, { quoteId: qid, total: out.total_cents, simulated: true });
+  const b = parse(payBody, req.body);
+  await assertPaymentsOpen();
+  const out = await tx((c) => recordPayment(c, { requestId: id, quoteId: qid, customerId: req.user!.id, payer: "customer", payerName: req.user!.name, actorId: req.user!.id, body: b }));
+  await afterPayment(req.user!.id, id, out);
+  res.json({ ok: true, pending: out.pending });
+}));
+
+/** After any payment: audit, the S10 risk hold, and live updates. Shared with the dispatcher pay link. */
+export async function afterPayment(actorId: number | null, id: number, out: { paymentId: number; quote: any; pending: boolean }) {
+  await audit(actorId, "payment.paid", `request:${id}`, { quoteId: out.quote.id, total: out.quote.total_cents, simulated: true, pending: out.pending });
   // S10: high-risk job (enforce mode) -> the customer's payment goes through, the provider's payout waits for a review.
   const risk = (await requestRisk([id])).get(id);
   if (await enforced(risk, "hold")) {
     await q("UPDATE payments SET payout_hold=true, hold_reason=$2 WHERE request_id=$1", [id, ("Risk " + risk!.score + ": " + risk!.flags.map((f) => f.label).join("; ")).slice(0, 300)]);
     toAdmins("risk", { requestId: id });
   }
-  toProvider(out.provider_id, "request", { requestId: id });
+  const r = await one("SELECT customer_id FROM requests WHERE id=$1", [id]);
+  if (r) toUser(r.customer_id, "request", { requestId: id });
+  toProvider(out.quote.provider_id, "request", { requestId: id });
   toAdmins("request", { requestId: id });
-  res.json({ ok: true });
-}));
+}
 
 /** S7: the customer can report a problem with the provider (price pressure, no-show, wrong truck, safety). Goes to admin; nothing automatic. */
 export const REPORT_TOPICS = ["Price raised after arrival", "Pressured to pay outside the app", "Didn't show up", "Different truck or company", "Safety concern", "Other"] as const;
@@ -321,8 +332,14 @@ customerRouter.post("/requests/:id/review", h(async (req, res) => {
 }));
 
 customerRouter.patch("/me", h(async (req, res) => {
-  const b = parse(z.object({ name: z.string().trim().min(2).max(80), company: z.string().trim().max(80).default("") }), req.body);
-  await q("UPDATE users SET name=$1, company=$2 WHERE id=$3", [b.name, b.company, req.user!.id]);
+  const b = parse(z.object({ name: z.string().trim().min(2).max(80), company: z.string().trim().max(80).default(""),
+    // H12 fleet profile, used to prefill "Send to dispatcher".
+    fleetSize: z.number().int().min(1).max(100000).nullable().optional(),
+    dispatcherName: z.string().trim().max(80).optional(), dispatcherPhone: z.string().trim().max(30).regex(/^[0-9+() .-]*$/, "Phone can use digits, spaces and + ( ) - .").optional(),
+    dispatcherEmail: z.union([z.literal(""), z.string().trim().email().max(120)]).optional(),
+  }), req.body);
+  await q(`UPDATE users SET name=$1, company=$2, fleet_size=COALESCE($4, fleet_size), dispatcher_name=COALESCE($5,dispatcher_name), dispatcher_phone=COALESCE($6,dispatcher_phone),
+      dispatcher_email=COALESCE($7,dispatcher_email) WHERE id=$3`, [b.name, b.company, req.user!.id, b.fleetSize ?? null, b.dispatcherName ?? null, b.dispatcherPhone ?? null, b.dispatcherEmail ?? null]);
   toUser(req.user!.id, "me", {});
   res.json({ ok: true });
 }));
@@ -373,12 +390,105 @@ customerRouter.delete("/favorites/:pid", h(async (req, res) => {
 /** Receipt for a job paid in the app (the record that only exists when you pay in the app). */
 customerRouter.get("/requests/:id/receipt", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
-  const r = await one(`SELECT r.id, r.service, r.truck_type, r.truck_details, r.address, r.created_at, r.completed_at, r.status, r.prep_items,
+  const rc = await receiptFor(id, req.user!.id);
+  if (!rc) throw notFound("No in-app payment for this job, so there's no receipt.");
+  res.json(rc);
+}));
+
+/** H13: the same receipt as a CSV row (one job), for fleet accounting. */
+customerRouter.get("/requests/:id/receipt.csv", h(async (req, res) => {
+  const id = parse(z.coerce.number().int().positive(), req.params.id);
+  const rc = await receiptFor(id, req.user!.id);
+  if (!rc) throw notFound("No in-app payment for this job, so there's no receipt.");
+  sendCsv(res, `${rc.receipt_no}.csv`, [rc]);
+}));
+/** H13: every paid job, one row each (VIN and Unit # included). */
+customerRouter.get("/receipts.csv", h(async (req, res) => {
+  const ids = await q<{ request_id: number }>("SELECT request_id FROM payments WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 2000", [req.user!.id]);
+  const rows = (await Promise.all(ids.map((x) => receiptFor(x.request_id, req.user!.id)))).filter(Boolean);
+  sendCsv(res, "heybigtruck-receipts.csv", rows);
+}));
+
+export async function receiptFor(id: number, customerId: number) {
+  const r = await one(`SELECT r.id, r.service, r.truck_type, r.truck_details, r.vin, r.unit_number, r.address, r.created_at, r.completed_at, r.status, r.prep_items,
         p.name AS provider_name, p.city AS provider_city, p.state AS provider_state, u.name AS customer_name, u.company AS customer_company
-      FROM requests r JOIN users u ON u.id=r.customer_id LEFT JOIN providers p ON p.id=r.accepted_provider_id WHERE r.id=$1 AND r.customer_id=$2`, [id, req.user!.id]);
-  if (!r) throw notFound("Request not found.");
-  const payment = await one("SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, created_at, quote_id FROM payments WHERE request_id=$1", [id]);
-  if (!payment) throw notFound("No in-app payment for this job, so there's no receipt.");
+      FROM requests r JOIN users u ON u.id=r.customer_id LEFT JOIN providers p ON p.id=r.accepted_provider_id WHERE r.id=$1 AND r.customer_id=$2`, [id, customerId]);
+  if (!r) return null;
+  const payment = await one(`SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, created_at, quote_id, method, status, payer, payer_name, parts, refunded_cents
+      FROM payments WHERE request_id=$1`, [id]);
+  if (!payment) return null;
   const quote = await one("SELECT quote_cents, markup_percent, markup_cents, fee_cents, discount_cents, discounts, total_cents, note FROM quotes WHERE id=$1", [payment.quote_id]);
-  res.json({ ...r, payment, quote, receipt_no: `HBT-${String(payment.id).padStart(6, "0")}` });
+  return { ...r, payment, quote, receipt_no: `HBT-${String(payment.id).padStart(6, "0")}` };
+}
+
+const CSV_COLS: [string, (r: any) => unknown][] = [
+  ["Receipt", (r) => r.receipt_no], ["Paid at", (r) => new Date(r.payment.created_at).toISOString()], ["Request #", (r) => r.id],
+  ["Unit #", (r) => r.unit_number], ["VIN", (r) => r.vin], ["Truck type", (r) => r.truck_type], ["Truck", (r) => r.truck_details],
+  ["Service", (r) => r.service], ["Provider", (r) => r.provider_name], ["Provider city", (r) => r.provider_city && `${r.provider_city}, ${r.provider_state}`],
+  ["Provider price", (r) => cents(r.quote?.quote_cents)], ["Platform service fee", (r) => cents((r.quote?.markup_cents ?? 0) + (r.quote?.fee_cents ?? 0))],
+  ["Discount", (r) => cents(r.quote?.discount_cents)], ["Total", (r) => cents(r.payment.total_cents)], ["Refunded", (r) => cents(r.payment.refunded_cents)],
+  ["Method", (r) => r.payment.card_brand], ["Payment status", (r) => r.payment.status], ["Paid by", (r) => r.payment.payer === "dispatcher" ? `Dispatcher: ${r.payment.payer_name}` : "Driver"],
+  ["Demo (no real charge)", (r) => r.payment.simulated ? "yes" : "no"],
+];
+const cents = (c?: number | null) => c == null ? "" : (c / 100).toFixed(2);
+/** CSV with spreadsheet-formula protection (a cell starting with = + - @ is prefixed with '). */
+export function toCsv(rows: any[]) {
+  const cell = (v: unknown) => { let s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return [CSV_COLS.map(([h]) => h).join(","), ...rows.map((r) => CSV_COLS.map(([, f]) => cell(f(r))).join(","))].join("\r\n") + "\r\n";
+}
+export function sendCsv(res: any, name: string, rows: any[]) {
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${name.replace(/[^A-Za-z0-9._-]/g, "")}"`);
+  res.send(toCsv(rows));
+}
+
+/* ----- H10 Send to dispatcher: a one-time link that lets the fleet's dispatcher pay without an account ----- */
+const PAY_LINK_HOURS = 24;
+customerRouter.post("/requests/:id/quotes/:qid/pay-link", h(async (req, res) => {
+  const id = parse(z.coerce.number().int().positive(), req.params.id);
+  const qid = parse(z.coerce.number().int().positive(), req.params.qid);
+  const b = parse(z.object({ name: z.string().trim().min(2, "Dispatcher's name").max(80),
+    phone: z.string().trim().max(30).regex(/^[0-9+() .-]*$/).default(""), email: z.union([z.literal(""), z.string().trim().email().max(120)]).default("") }), req.body);
+  await assertPaymentsOpen();
+  const qt = await one(`SELECT qt.id FROM quotes qt JOIN requests r ON r.id=qt.request_id WHERE qt.id=$1 AND r.id=$2 AND r.customer_id=$3 AND qt.status='sent'
+      AND r.status IN ('accepted','on_the_way','in_progress')`, [qid, id, req.user!.id]);
+  if (!qt) throw conflict("This quote can't be sent for payment now. It may be paid or replaced.");
+  const recent = await one<{ n: number }>("SELECT count(*)::int n FROM pay_links WHERE request_id=$1 AND created_at > now() - interval '1 hour'", [id]);
+  if ((recent?.n ?? 0) >= 5) throw new HttpError(429, "You've sent several links in the last hour. Wait a little, or pay in the app.", "rate_limited");
+  const token = crypto.randomBytes(32).toString("base64url");
+  const expires = new Date(Date.now() + PAY_LINK_HOURS * 3600_000);
+  await tx(async (c) => {
+    await c.query("UPDATE pay_links SET revoked_at=now() WHERE request_id=$1 AND paid_at IS NULL AND revoked_at IS NULL", [id]);
+    await c.query("INSERT INTO pay_links(request_id,quote_id,token_hash,created_by,sent_to_name,sent_to,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+      [id, qid, crypto.createHash("sha256").update(token).digest("hex"), req.user!.id, b.name, b.phone || b.email, expires]);
+    await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'awaiting_dispatcher',$2,$3)", [id, req.user!.id, `Payment link sent to ${b.name}`]);
+  });
+  // Never build the link from the Host header in live (a spoofed host would turn the text into a phishing link).
+  const base = process.env.PUBLIC_URL || (config.appEnv === "live" ? "https://heybigtruck.com" : `${req.protocol}://${req.get("host")}`);
+  const url = `${base.replace(/\/$/, "")}/pay/${token}`;
+  if (b.phone) await textDispatcher(req.user!.id, b.phone, `HeyBigTruck: ${req.user!.name} needs you to approve and pay a truck repair. Open: ${url} (expires in ${PAY_LINK_HOURS}h)`);
+  await audit(req.user!.id, "paylink.create", `request:${id}`, { quoteId: qid, to: b.name });
+  toAdmins("request", { requestId: id });
+  res.status(201).json({ url, expiresAt: expires, texted: !!b.phone });
+}));
+
+/* ----- D2 Dispute & Refund Policy: the customer opens a dispute within 7 days of paying ----- */
+customerRouter.post("/requests/:id/dispute", h(async (req, res) => {
+  const id = parse(z.coerce.number().int().positive(), req.params.id);
+  const b = parse(z.object({ reason: z.enum(DISPUTE_REASONS), details: z.string().trim().max(1500).default("") }), req.body);
+  if (b.details.length < 10) throw bad("Tell us what happened (at least a sentence).");
+  const pay = await one(`SELECT id, provider_id, created_at > now() - make_interval(days => $3) AS in_window FROM payments WHERE request_id=$1 AND customer_id=$2
+      AND status IN ('paid','pending_verification')`, [id, req.user!.id, DISPUTE_WINDOW_DAYS]);
+  if (!pay) throw notFound("Only jobs paid with Protected Payment can be disputed.");
+  if (!pay.in_window) throw conflict(`Disputes must be opened within ${DISPUTE_WINDOW_DAYS} days of payment. Contact HeyBigTruck support.`);
+  const ins = await one(`INSERT INTO disputes(request_id,payment_id,opened_by,reason,details) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (request_id) DO NOTHING RETURNING id`,
+    [id, pay.id, req.user!.id, b.reason, b.details]);
+  if (!ins) throw conflict("You already opened a dispute for this job.");
+  // The provider's payout waits while HeyBigTruck reviews.
+  await q("UPDATE payments SET payout_hold=true, hold_reason=$2 WHERE id=$1", [pay.id, "Dispute opened: " + b.reason]);
+  await q("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'disputed',$2,$3)", [id, req.user!.id, "Customer opened a dispute: " + b.reason]);
+  await audit(req.user!.id, "dispute.open", "request:" + id, { reason: b.reason });
+  toProvider(pay.provider_id, "request", { requestId: id });
+  toAdmins("dispute", { requestId: id });
+  res.status(201).json({ ok: true });
 }));

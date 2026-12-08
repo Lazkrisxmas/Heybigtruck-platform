@@ -8,7 +8,8 @@ import { bad, forbidden, h, HttpError, parse } from "../lib/http.ts";
 import { audit, createSession, destroySession, deviceId, isTrustedDevice, normalizePhone, recordSignals, sha256, trustDevice } from "../lib/auth.ts";
 import { addFlag } from "../lib/risk.ts";
 import { checkOtp, decoyChallenge, phoneCodeLimit, startOtp } from "../lib/otp.ts";
-import { BUSINESS_TYPES } from "../../shared/constants.ts";
+import { BUSINESS_TYPES, PILOT_BUSINESS_TYPES } from "../../shared/constants.ts";
+import { getSettings } from "../lib/settings.ts";
 
 export const authRouter = Router();
 
@@ -48,6 +49,9 @@ authRouter.post("/provider/signup", authLimiter, h(async (req, res) => {
     name, email: z.string().trim().toLowerCase().email().max(120), phone: z.string().max(30), password,
   }), req.body);
   const phone = normalizePhone(b.phone);
+  // D3 pilot: Repair, Tires and Towing businesses only.
+  if (!(PILOT_BUSINESS_TYPES as readonly string[]).includes(b.businessType) && !(await getSettings()).extra_services_enabled)
+    throw new HttpError(400, "HeyBigTruck is signing up repair shops, mobile mechanics, tire shops and towing companies right now.", "service_unavailable");
   if (await one("SELECT 1 FROM blocked_phones WHERE phone=$1", [phone])) throw forbidden("This phone number can't be used on HeyBigTruck.");
   if (await one("SELECT 1 FROM users WHERE email=$1 OR phone=$2", [b.email, phone])) throw new HttpError(409, "An account with this email or phone already exists. Please sign in.", "exists");
   await phoneCodeLimit(phone);

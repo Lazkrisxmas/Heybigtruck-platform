@@ -10,7 +10,8 @@ import { toProvider, toUser } from "../lib/realtime.ts";
 import { priceQuote } from "../lib/pricing.ts";
 import { getSettings, setSetting, RISK_WEIGHTS } from "../lib/settings.ts";
 import { BAND_LABEL, providerRisk, requestRisk, RISK_LABEL, userRisk } from "../lib/risk.ts";
-import { RECHECK_DAYS, SERVICE_IDS } from "../../shared/constants.ts";
+import { RECHECK_DAYS, SERVICE_IDS, requiredPolicies } from "../../shared/constants.ts";
+import { lookupUsdot } from "../lib/fmcsa.ts";
 import { bootWith, runScenario, SCENARIOS, type ScenarioId } from "../lib/lab.ts";
 
 export const adminRouter = Router();
@@ -318,14 +319,16 @@ adminRouter.post("/markup/preview", h(async (req, res) => {
 }));
 
 /* ----- Payments (simulated in demo) ----- */
-adminRouter.get("/payments", h(async (_req, res) => {
-  const rows = await q(`SELECT pm.*, p.name AS provider_name, u.name AS customer_name, r.service FROM payments pm
+adminRouter.get("/payments", h(async (req, res) => {
+  // Full fleet money codes are shown only to Owner and Finance, and only until checked.
+  const seeCodes = ["owner", "finance"].includes(req.user!.admin_role ?? "");
+  const rows = await q(`SELECT pm.*, ${seeCodes ? "pm.money_code_secret" : "NULL"} AS money_code, p.name AS provider_name, u.name AS customer_name, r.service, r.vin, r.unit_number FROM payments pm
       JOIN providers p ON p.id=pm.provider_id JOIN users u ON u.id=pm.customer_id JOIN requests r ON r.id=pm.request_id
       ORDER BY pm.created_at DESC LIMIT 300`);
   const totals = await one(`SELECT COALESCE(sum(total_cents),0)::int AS gross, COALESCE(sum(platform_cents),0)::int AS platform,
       COALESCE(sum(provider_payout_cents),0)::int AS payouts, COALESCE(sum(discount_cents),0)::int AS discounts, count(*)::int AS n
       FROM payments WHERE status='paid' AND created_at > now() - interval '30 days'`);
-  res.json({ rows, totals });
+  res.json({ rows: rows.map(({ money_code_secret: _s, ...r }) => r), totals, can_see_codes: seeCodes });
 }));
 
 /* ----- F1 feature switches ----- */
@@ -334,7 +337,7 @@ adminRouter.get("/settings", h(async (_req, res) => {
   res.json({ values: await getSettings(), meta: rows });
 }));
 
-const MONEY_SWITCHES = ["payments_enabled", "discounts_enabled", "markup_enabled", "trip_fee_enabled", "trip_fee_cents", "payout_hold_max_hours"] as const;
+const MONEY_SWITCHES = ["payments_enabled", "discounts_enabled", "markup_enabled", "trip_fee_enabled", "trip_fee_cents", "payout_hold_max_hours", "subscriptions_enabled"] as const;
 adminRouter.put("/settings", h(async (req, res) => {
   const b = parse(z.object({
     payments_enabled: z.boolean().optional(), discounts_enabled: z.boolean().optional(), markup_enabled: z.boolean().optional(),
@@ -343,6 +346,7 @@ adminRouter.put("/settings", h(async (req, res) => {
     late_cancel_limit: z.number().int().min(1).max(20).optional(), trip_fee_enabled: z.boolean().optional(), trip_fee_cents: z.number().int().min(0).max(50000).optional(),
     price_jump_percent: z.number().int().min(5).max(200).optional(), risk_mode: z.enum(["shadow", "enforce"]).optional(),
     payout_hold_max_hours: z.number().int().min(1).max(168).optional(),
+    subscriptions_enabled: z.boolean().optional(), extra_services_enabled: z.boolean().optional(), sms_alerts_enabled: z.boolean().optional(),
     risk_weights: z.record(z.enum(Object.keys(RISK_WEIGHTS) as [string, ...string[]]), z.number().int().min(0).max(100)).optional(),
   }).strict(), req.body);
   const role = req.user!.admin_role;
@@ -400,8 +404,10 @@ adminRouter.get("/verification", h(async (_req, res) => {
         'gps_miles_from_base', CASE WHEN ph.lat IS NULL THEN NULL ELSE round((${milesSql("p.lat", "p.lng", "ph.")})::numeric, 1) END) ORDER BY ph.id)
         FROM asset_photos ph WHERE ph.asset_id=a.id), '[]') AS photos
     FROM assets a JOIN providers p ON p.id=a.provider_id WHERE a.status='pending' ORDER BY a.submitted_at LIMIT 100`);
-  const docs = await q(`SELECT p.id, p.name, p.city, p.state, p.usdot, p.insurance_expires_at, p.license_file, p.insurance_file, p.docs_status, p.docs_note
-      FROM providers p WHERE p.docs_status='pending' ORDER BY p.id LIMIT 100`);
+  const docs = (await q(`SELECT p.id, p.name, p.city, p.state, p.usdot, p.insurance_expires_at, p.license_file, p.insurance_file, p.docs_status, p.docs_note, p.categories,
+        p.fmcsa, p.fmcsa_checked_at,
+        COALESCE((SELECT json_agg(json_build_object('kind',pp.kind,'file_id',pp.file_id,'expires_at',pp.expires_at)) FROM provider_policies pp WHERE pp.provider_id=p.id), '[]') AS policies
+      FROM providers p WHERE p.docs_status='pending' ORDER BY p.id LIMIT 100`)).map((d) => ({ ...d, required_policies: requiredPolicies(d.categories) }));
   const mismatches = await q(`SELECT r.id, r.service, r.arrived_at, r.customer_match_note, r.arrival_photo, p.id AS provider_id, p.name AS provider_name, a.title AS asset_title
       FROM requests r JOIN providers p ON p.id=r.accepted_provider_id LEFT JOIN assets a ON a.id=r.arrival_asset_id
      WHERE r.customer_match = false ORDER BY r.arrived_at DESC LIMIT 50`);
@@ -436,6 +442,80 @@ adminRouter.post("/providers/:id/docs", requireAdminRole("operations"), h(async 
   await audit(req.user!.id, `provider.docs_${b.decision}`, `provider:${id}`, { note: b.note });
   toProvider(id, "business", {});
   res.json({ ok: true });
+}));
+
+/** H19: look the USDOT number up with FMCSA (demo result without a key) and keep the answer on the business. */
+adminRouter.post("/providers/:id/fmcsa", requireAdminRole("operations"), h(async (req, res) => {
+  const id = idParam(req.params.id);
+  const p = await one("SELECT usdot, name FROM providers WHERE id=$1", [id]);
+  if (!p) throw notFound();
+  const r = await lookupUsdot(p.usdot, p.name);
+  await q("UPDATE providers SET fmcsa=$2, fmcsa_checked_at=now() WHERE id=$1", [id, r]);
+  await audit(req.user!.id, "provider.fmcsa_check", `provider:${id}`, { usdot: p.usdot, source: r.source, allowed: r.allowed_to_operate ?? null });
+  res.json(r);
+}));
+
+/* ----- H16 fleet money codes: staff confirm each code with the issuer before the provider is paid ----- */
+adminRouter.post("/payments/:id/money-code", requireAdminRole("finance"), h(async (req, res) => {
+  const id = idParam(req.params.id);
+  const b = parse(z.object({ decision: z.enum(["verified", "rejected"]), note: z.string().trim().max(300).default("") }), req.body);
+  if (b.decision === "rejected" && b.note.length < 3) throw bad("Say why the code was rejected (the driver sees it).");
+  const out = await tx(async (c) => {
+    const p = (await c.query("SELECT * FROM payments WHERE id=$1 AND status='pending_verification' FOR UPDATE", [id])).rows[0];
+    if (!p) throw conflict("This payment isn't waiting for a code check.");
+    if (b.decision === "verified") {
+      await c.query(`UPDATE payments SET status='paid', money_code_secret=NULL, verified_by=$2, verified_at=now(),
+          payout_hold = CASE WHEN hold_reason LIKE 'Fleet money code%' THEN false ELSE payout_hold END,
+          hold_reason = CASE WHEN hold_reason LIKE 'Fleet money code%' THEN 'Money code checked by staff' ELSE hold_reason END WHERE id=$1`, [id, req.user!.id]);
+      await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'paid',$2,'Fleet money code checked by HeyBigTruck. Paid with Protected Payment.')", [p.request_id, req.user!.id]);
+    } else {
+      // The job goes back to "quote sent" so the driver (or dispatcher) can pay another way.
+      await c.query("DELETE FROM payments WHERE id=$1", [id]);
+      await c.query("UPDATE quotes SET status='sent', decided_at=NULL WHERE id=$1", [p.quote_id]);
+      await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'payment_rejected',$2,$3)", [p.request_id, req.user!.id, "Money code rejected: " + b.note]);
+    }
+    return p;
+  });
+  await audit(req.user!.id, `payment.money_code_${b.decision}`, `request:${out.request_id}`, { note: b.note, last4: out.card_last4 });
+  toUser(out.customer_id, "request", { requestId: out.request_id });
+  toProvider(out.provider_id, "request", { requestId: out.request_id });
+  res.json({ ok: true });
+}));
+
+/* ----- D2 disputes ----- */
+adminRouter.get("/disputes", h(async (_req, res) => {
+  res.json(await q(`SELECT d.*, r.service, r.vin, r.unit_number, pm.total_cents, pm.card_brand, pm.payer, pm.payer_name, p.name AS provider_name, p.id AS provider_id, u.name AS customer_name
+      FROM disputes d JOIN requests r ON r.id=d.request_id JOIN payments pm ON pm.id=d.payment_id JOIN providers p ON p.id=pm.provider_id JOIN users u ON u.id=r.customer_id
+      ORDER BY (d.status='open') DESC, d.created_at DESC LIMIT 300`));
+}));
+adminRouter.post("/disputes/:id", requireAdminRole("finance", "operations"), h(async (req, res) => {
+  const id = idParam(req.params.id);
+  const b = parse(z.object({ decision: z.enum(["refund_full", "refund_partial", "denied"]), refundCents: z.number().int().min(1).optional(),
+    note: z.string().trim().min(5, "Explain the decision (both sides see it)").max(1000) }), req.body);
+  const out = await tx(async (c) => {
+    const d = (await c.query(`SELECT d.*, pm.total_cents, pm.provider_id, pm.customer_id FROM disputes d JOIN payments pm ON pm.id=d.payment_id WHERE d.id=$1 AND d.status='open' FOR UPDATE OF d`, [id])).rows[0];
+    if (!d) throw conflict("This dispute is already decided.");
+    const refund = b.decision === "refund_full" ? d.total_cents : b.decision === "refund_partial" ? (b.refundCents ?? 0) : 0;
+    if (b.decision === "refund_partial" && (refund <= 0 || refund >= d.total_cents)) throw bad("A partial refund must be more than $0 and less than the total.");
+    await c.query("UPDATE disputes SET status=$2, refund_cents=$3, decision_note=$4, decided_by=$5, decided_at=now() WHERE id=$1", [id, b.decision, refund, b.note, req.user!.id]);
+    // Demo: the refund is recorded, not sent. Live: Stripe refund on the charge.
+    await c.query(`UPDATE payments SET refunded_cents=$2, status = CASE WHEN $2 >= total_cents THEN 'refunded' WHEN $2 > 0 THEN 'partially_refunded' ELSE status END,
+        payout_hold = CASE WHEN hold_reason LIKE 'Dispute opened%' THEN false ELSE payout_hold END,
+        hold_reason = CASE WHEN hold_reason LIKE 'Dispute opened%' THEN 'Dispute decided' ELSE hold_reason END WHERE id=$1`, [d.payment_id, refund]);
+    const label = b.decision === "refund_full" ? "Full refund" : b.decision === "refund_partial" ? `Partial refund $${(refund / 100).toFixed(2)}` : "No refund";
+    await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'dispute_decided',$2,$3)", [d.request_id, req.user!.id, `${label}: ${b.note}`]);
+    return d;
+  });
+  await audit(req.user!.id, `dispute.${b.decision}`, `request:${out.request_id}`, { note: b.note });
+  toUser(out.customer_id, "request", { requestId: out.request_id });
+  toProvider(out.provider_id, "request", { requestId: out.request_id });
+  res.json({ ok: true });
+}));
+
+/* ----- H17 every text the app sent (or simulated) ----- */
+adminRouter.get("/sms", h(async (_req, res) => {
+  res.json(await q(`SELECT s.id, s.kind, s.body, s.simulated, s.status, s.send_at, s.created_at, '•••' || right(s.to_phone, 4) AS to_phone, u.name AS user_name
+      FROM sms_log s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.id DESC LIMIT 200`));
 }));
 
 /** F4 + F9 flags: chat that tries to leave the app, pins far from the phone, and "didn't match" answers. */

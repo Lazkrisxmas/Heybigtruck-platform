@@ -7,14 +7,17 @@ import { brand } from "../../shared/brand";
 import { AuthProvider, useAuth } from "./auth";
 import { useApi } from "./hooks";
 import { ago } from "./api";
-import { Action, Empty, Loading, serviceLabel, Toaster, Wordmark } from "./components/ui";
+import { Action, Empty, Loading, serviceLabel, toast, Toaster, Wordmark } from "./components/ui";
 import { ProviderSignup, SignIn } from "./pages/auth/SignIn";
 import { CustomerHome, MyRequests, NewRequest, ProviderProfile, Receipt, RequestDetail, Search } from "./pages/customer/Customer";
 import { BusinessProfile, Fleet, JobDetail, MyReviews, PlanBilling, ProviderHome, ProviderJobs, ProviderRequests, Team } from "./pages/provider/Provider";
 import * as A from "./pages/admin/Admin";
 import * as Pricing from "./pages/admin/Pricing";
 import * as Trust from "./pages/admin/Trust";
-import { post } from "./api";
+import { api, post } from "./api";
+import { t } from "./i18n";
+import { DisputePolicy, LangSwitch, PayPage } from "./pages/public/Public";
+import { useState } from "react";
 
 // Brand colors -> CSS variables (one file to rebrand: shared/brand.ts)
 const c = brand.colors;
@@ -30,7 +33,7 @@ function DemoStrip() {
 function TopBar() {
   const { me, signOut } = useAuth();
   return <header className="topbar"><Link to="/"><Wordmark /></Link>
-    <div className="row"><span className="small muted hide-sm">{me?.name}</span><button className="btn-sm" onClick={signOut}>Sign out</button></div></header>;
+    <div className="row"><span className="small muted hide-sm">{me?.name}</span><button className="btn-sm" onClick={signOut}>{t("Sign out")}</button></div></header>;
 }
 
 function BottomNav({ items }: { items: [string, string, string, number?][] }) {
@@ -56,27 +59,62 @@ function Threads({ base }: { base: string }) {
 
 function Account() {
   const { me, signOut } = useAuth();
-  return <div className="page"><h1>Account</h1>
+  return <div className="page"><h1>{t("Account")}</h1>
     <div className="card stack">
-      <div><div className="small muted">Name</div><div className="bold">{me?.name}</div></div>
-      {me?.company && <div><div className="small muted">Company</div><div>{me.company}</div></div>}
-      {me?.phone && <div><div className="small muted">Verified phone</div><div>{me.phone} ✓</div></div>}
+      <div><div className="small muted">{t("Name")}</div><div className="bold">{me?.name}</div></div>
+      {me?.company && <div><div className="small muted">{t("Company")}</div><div>{me.company}</div></div>}
+      {me?.phone && <div><div className="small muted">{t("Verified phone")}</div><div>{me.phone} ✓</div></div>}
       {me?.email && <div><div className="small muted">Email</div><div>{me.email}</div></div>}
       {me?.kind === "provider" && <div><div className="small muted">Team role</div><div>{me.provider_role}</div></div>}
+      <div><div className="small muted">{t("Language")}</div><LangSwitch /></div>
     </div>
+    {me?.kind === "customer" && <FleetDetails />}
+    {me?.kind === "provider" && <SmsConsent />}
     <div className="stack" style={{ marginTop: "1rem" }}>
       {me?.kind === "provider" && <><Link className="btn" to="/business">Business profile</Link><Link className="btn" to="/fleet">Trucks & equipment</Link><Link className="btn" to="/plan">Plan & billing</Link><Link className="btn" to="/team">Team</Link><Link className="btn" to="/my-reviews">Reviews</Link></>}
-      <Action className="btn" run={async () => { await post("/auth/signout"); location.href = "/signin"; }}>Sign out of this device</Action>
-      <button className="btn-link" onClick={signOut}>Sign out</button>
+      <Action className="btn" run={async () => { await post("/auth/signout"); location.href = "/signin"; }}>{t("Sign out of this device")}</Action>
+      <button className="btn-link" onClick={signOut}>{t("Sign out")}</button>
+      <Link className="btn-link small" to="/policy/disputes">{t("Dispute & Refund Policy")}</Link>
     </div>
     <p className="tiny muted center" style={{ marginTop: "1.5rem" }}>{brand.name} · {brand.domain} · Help: {brand.supportEmail}</p>
+  </div>;
+}
+
+/** H12: fleet details; the dispatcher prefills "Send to dispatcher". */
+function FleetDetails() {
+  const { me, refresh } = useAuth();
+  const [f, setF] = useState({ company: me?.company ?? "", fleetSize: me?.fleet_size ? String(me.fleet_size) : "", dispatcherName: me?.dispatcher_name ?? "", dispatcherPhone: me?.dispatcher_phone ?? "", dispatcherEmail: me?.dispatcher_email ?? "" });
+  const set = (k: keyof typeof f) => (e: any) => setF({ ...f, [k]: e.target.value });
+  return <div className="card stack" style={{ marginTop: "1rem" }}><h3 style={{ margin: 0 }}>{t("Fleet details")}</h3>
+    <div className="row"><div className="field grow" style={{ margin: 0 }}><label htmlFor="fc">{t("Company")}</label><input id="fc" value={f.company} onChange={set("company")} maxLength={80} /></div>
+      <div className="field" style={{ width: 120, margin: 0 }}><label htmlFor="fs">{t("Trucks in your fleet")}</label><input id="fs" type="number" min={1} value={f.fleetSize} onChange={set("fleetSize")} /></div></div>
+    <div className="field" style={{ margin: 0 }}><label htmlFor="fdn">{t("Dispatcher name")}</label><input id="fdn" value={f.dispatcherName} onChange={set("dispatcherName")} maxLength={80} /></div>
+    <div className="row"><div className="field grow" style={{ margin: 0 }}><label htmlFor="fdp">{t("Dispatcher mobile")}</label><input id="fdp" type="tel" value={f.dispatcherPhone} onChange={set("dispatcherPhone")} maxLength={30} /></div>
+      <div className="field grow" style={{ margin: 0 }}><label htmlFor="fde">{t("Dispatcher email")}</label><input id="fde" type="email" value={f.dispatcherEmail} onChange={set("dispatcherEmail")} maxLength={120} /></div></div>
+    <Action className="btn-dark" run={async () => { await api("/customer/me", { method: "PATCH", body: { name: me!.name, company: f.company, fleetSize: f.fleetSize ? Number(f.fleetSize) : null,
+      dispatcherName: f.dispatcherName, dispatcherPhone: f.dispatcherPhone, dispatcherEmail: f.dispatcherEmail } }); toast(t("Saved")); refresh(); }}>{t("Save")}</Action>
+  </div>;
+}
+
+/** H17: provider staff opt in to urgent-request texts (TCPA consent, saved with time and the exact words). */
+const SMS_CONSENT_TEXT = "I agree that HeyBigTruck may send automated text messages about urgent job requests to my phone number. Message frequency varies. Message and data rates may apply. Reply STOP to stop, HELP for help. Consent is not a condition of using HeyBigTruck.";
+function SmsConsent() {
+  const { me, refresh, config } = useAuth();
+  const [agree, setAgree] = useState(false);
+  if (!["owner", "dispatcher"].includes(me?.provider_role ?? "")) return null;
+  return <div className="card stack" style={{ marginTop: "1rem" }}><h3 style={{ margin: 0 }}>📱 Text me urgent requests</h3>
+    <p className="small muted" style={{ margin: 0 }}>A text the moment an urgent request (10-minute window) reaches your business, so you don't miss it when the app is closed.{!config.features.smsAlerts && " (Turned off by HeyBigTruck right now.)"}</p>
+    {me?.sms_alerts ? <><div className="alert ok small" style={{ margin: 0 }}>On for {me.phone}.{config.demoMode ? " Demo: texts are logged, not sent." : ""}</div>
+      <Action className="btn" run={async () => { await post("/provider/sms-consent", { on: false }); toast("Texts turned off"); refresh(); }}>Turn off</Action></>
+      : <><label className="check small" style={{ alignItems: "flex-start" }}><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> <span>{SMS_CONSENT_TEXT}</span></label>
+        <Action className="btn-dark" disabled={!agree} run={async () => { await post("/provider/sms-consent", { on: true, agreedText: SMS_CONSENT_TEXT }); toast("Texts turned on"); refresh(); }}>Turn on texts</Action></>}
   </div>;
 }
 
 function CustomerApp() {
   const { data } = useApi<any[]>("/customer/requests", ["request"]);
   const active = data?.filter((r) => ["open", "accepted", "on_the_way", "in_progress"].includes(r.status)).length;
-  return <Shell nav={[["/", "🏠", "Home"], ["/search", "🔍", "Search"], ["/requests", "🧾", "My requests", active], ["/messages", "💬", "Messages"], ["/account", "👤", "Account"]]}>
+  return <Shell nav={[["/", "🏠", t("Home")], ["/search", "🔍", t("Search")], ["/requests", "🧾", t("My requests"), active], ["/messages", "💬", t("Messages")], ["/account", "👤", t("Account")]]}>
     <Routes>
       <Route path="/" element={<CustomerHome />} />
       <Route path="/search" element={<Search />} />
@@ -87,6 +125,7 @@ function CustomerApp() {
       <Route path="/requests/:id/receipt" element={<Receipt />} />
       <Route path="/messages" element={<Threads base="/requests" />} />
       <Route path="/account" element={<Account />} />
+      <Route path="/policy/disputes" element={<DisputePolicy />} />
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
   </Shell>;
@@ -108,13 +147,14 @@ function ProviderApp() {
       <Route path="/my-reviews" element={<MyReviews />} />
       <Route path="/providers/:id" element={<ProviderProfile />} />
       <Route path="/account" element={<Account />} />
+      <Route path="/policy/disputes" element={<DisputePolicy />} />
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
   </Shell>;
 }
 
 const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"],
-  ["/admin/reports", "Reports"], ["/admin/reviews", "Reviews"], ["/admin/plans", "Plans & pricing"], ["/admin/discounts", "Discounts"], ["/admin/markup", "Markup & fees"], ["/admin/payments", "Payments"], ["/admin/staff", "Staff & roles"], ["/admin/audit", "Audit log"], ["/admin/lab", "Attack lab"], ["/admin/settings", "Settings"]];
+  ["/admin/reports", "Reports"], ["/admin/disputes", "Disputes"], ["/admin/reviews", "Reviews"], ["/admin/plans", "Plans & pricing"], ["/admin/discounts", "Discounts"], ["/admin/markup", "Markup & fees"], ["/admin/payments", "Payments"], ["/admin/texts", "Texts sent"], ["/admin/staff", "Staff & roles"], ["/admin/audit", "Audit log"], ["/admin/lab", "Attack lab"], ["/admin/settings", "Settings"]];
 
 function AdminApp() {
   const { me, signOut } = useAuth();
@@ -136,6 +176,9 @@ function AdminApp() {
         <Route path="/admin/discounts" element={<Pricing.Discounts />} />
         <Route path="/admin/markup" element={<Pricing.Markup />} />
         <Route path="/admin/payments" element={<Pricing.Payments />} />
+        <Route path="/admin/disputes" element={<A.Disputes />} />
+        <Route path="/admin/texts" element={<A.Texts />} />
+        <Route path="/policy/disputes" element={<DisputePolicy />} />
         <Route path="/admin/staff" element={<A.Staff />} />
         <Route path="/admin/verification" element={<Trust.Verification />} />
         <Route path="/admin/flags" element={<Trust.Flags />} />
@@ -153,12 +196,15 @@ function AdminApp() {
 function Root() {
   const { me, ready, config } = useAuth();
   if (!ready) return <div className="auth-wrap"><Loading /></div>;
+  // H10: the dispatcher's pay link works for anyone with the link, signed in or not.
+  if (location.pathname.startsWith("/pay/")) return <div className={config.demoMode ? "demo-on" : ""}><DemoStrip /><Routes><Route path="/pay/:token" element={<PayPage />} /></Routes><Toaster /></div>;
   return <div className={config.demoMode ? "demo-on" : ""}>
     <DemoStrip />
     <InstallPrompt />
     {!me ? <Routes>
       <Route path="/signin" element={<SignIn />} />
       <Route path="/join" element={<ProviderSignup />} />
+      <Route path="/policy/disputes" element={<div className="auth-wrap" style={{ alignItems: "flex-start" }}><DisputePolicy /></div>} />
       <Route path="*" element={<Navigate to="/signin" />} />
     </Routes> : me.kind === "customer" ? <CustomerApp /> : me.kind === "provider" ? <ProviderApp /> : <AdminApp />}
     <Toaster />

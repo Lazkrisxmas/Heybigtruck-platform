@@ -161,6 +161,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 3px s
 .bar > span { display: block; height: 100%; background: var(--accent); }
 .auth-wrap { max-width: 440px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
 .good-text { color: var(--good); }
+.bad-text { color: var(--bad); }
+.warn-text { color: #B45309; }
 .price { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem; }
 .badge.deal { background: #DCFCE7; color: var(--good); font-weight: 700; }
 @media print { .hide-print, .topbar, .bottomnav, .demo-strip { display: none !important; } }

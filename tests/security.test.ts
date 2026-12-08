@@ -387,7 +387,8 @@ test("F1: admin switches turn payments, discounts and markup off and on (finance
   await finance.put("/api/admin/settings").set(H).send({ new_account_max_active: 3 }).expect(403); // safety limits: owner or operations
   await finance.put("/api/admin/settings").set(H).send({ markup_enabled: false, payments_enabled: false }).expect(200);
   const cfg = await request(app).get("/api/config").expect(200);
-  assert.deepEqual(cfg.body.features, { payments: false, discounts: true, markup: false, tripFee: 0, priceJumpPercent: 25 });
+  assert.deepEqual(cfg.body.features, { payments: false, discounts: true, markup: false, tripFee: 0, priceJumpPercent: 25,
+    subscriptions: false, extraServices: false, smsAlerts: true });
   const [p1] = await twoTowProviders();
   const c = await signupCustomer("Switch Tester");
   const r = await c.post("/api/customer/requests").set(H).send(towRequest).expect(201);
