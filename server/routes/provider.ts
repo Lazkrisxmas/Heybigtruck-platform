@@ -374,6 +374,17 @@ providerRouter.post("/plan", requireProviderRole("owner"), h(async (req, res) =>
   res.json({ ok: true, categoriesTrimmed: p.categories.length > cats.length });
 }));
 
+/* ----- L4: privacy requests (business accounts are handled by staff: jobs, payouts and tax records are involved) ----- */
+providerRouter.post("/data-request", h(async (req, res) => {
+  const b = parse(z.object({ kind: z.enum(["delete", "access"]), note: z.string().trim().max(500).default("") }), req.body);
+  if (await one("SELECT 1 FROM data_requests WHERE user_id=$1 AND kind=$2 AND status='pending'", [req.user!.id, b.kind])) throw conflict("We already have this request. Support will contact you.");
+  const who = await one("SELECT name, company FROM users WHERE id=$1", [req.user!.id]);
+  await q("INSERT INTO data_requests(user_id,kind,who,note) VALUES ($1,$2,$3,$4)", [req.user!.id, b.kind, [who.name, who.company].filter(Boolean).join(", "), b.note]);
+  await audit(req.user!.id, `privacy.request_${b.kind}`, `user:${req.user!.id}`);
+  toAdmins("privacy", {});
+  res.status(201).json({ ok: true });
+}));
+
 /* ----- Team ----- */
 providerRouter.get("/team", h(async (req, res) => {
   res.json(await q("SELECT id, name, email, phone, provider_role, created_at FROM users WHERE provider_id=$1 ORDER BY id", [pid(req)]));

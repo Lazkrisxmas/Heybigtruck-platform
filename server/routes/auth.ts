@@ -90,7 +90,7 @@ authRouter.post("/verify", verifyLimiter, h(async (req, res) => {
       const clash = await c.query("SELECT 1 FROM users WHERE phone=$1 OR ($2::text IS NOT NULL AND email=$2)", [row.phone, p.email ?? null]);
       if (clash.rowCount) throw new HttpError(409, "An account with this phone or email already exists. Please sign in.", "exists");
       if (p.kind === "customer") {
-        const u = await c.query("INSERT INTO users(kind,name,phone,company,phone_verified_at) VALUES ('customer',$1,$2,$3,now()) RETURNING id", [p.name, row.phone, p.company ?? ""]);
+        const u = await c.query("INSERT INTO users(kind,name,phone,company,phone_verified_at,sms_consent_at) VALUES ('customer',$1,$2,$3,now(),now()) RETURNING id", [p.name, row.phone, p.company ?? ""]);
         return u.rows[0].id;
       }
       // New provider: starts on a 30-day free trial of Pro and waits for admin approval.
@@ -98,8 +98,8 @@ authRouter.post("/verify", verifyLimiter, h(async (req, res) => {
         `INSERT INTO providers(name,business_type,lat,lng,status,tier,trial_ends_at,subscription)
          VALUES ($1,$2,32.7767,-96.797,'pending','pro', now() + interval '30 days','trial') RETURNING id`, [p.businessName, p.businessType]);
       const u = await c.query(
-        `INSERT INTO users(kind,name,email,phone,password_hash,provider_id,provider_role,company,phone_verified_at)
-         VALUES ('provider',$1,$2,$3,$4,$5,'owner',$6,now()) RETURNING id`, [p.name, p.email, row.phone, p.hash, pr.rows[0].id, p.businessName]);
+        `INSERT INTO users(kind,name,email,phone,password_hash,provider_id,provider_role,company,phone_verified_at,sms_consent_at)
+         VALUES ('provider',$1,$2,$3,$4,$5,'owner',$6,now(),now()) RETURNING id`, [p.name, p.email, row.phone, p.hash, pr.rows[0].id, p.businessName]);
       return u.rows[0].id;
     });
     await audit(userId, "signup", `user:${userId}`, { kind: row.payload.kind });

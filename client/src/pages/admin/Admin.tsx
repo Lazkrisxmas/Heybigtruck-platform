@@ -305,5 +305,26 @@ export function Settings() {
       {config.demoMode && me?.admin_role === "owner" && <div><h3>Reset demo data</h3><p className="small muted">Wipes everything and reloads the sample data. Everyone gets signed out.</p>
         <Action className="btn-bad" confirm="Reset all demo data? This signs everyone out." run={async () => { await post("/admin/reset-demo"); location.href = "/signin"; }}>Reset demo data</Action></div>}
     </div>
+    <DataRequests canDecide={safety} />
+  </div>;
+}
+
+/** L4: privacy requests. Texas law: answer within 45 days. Customers' own deletions show here as done. */
+function DataRequests({ canDecide }: { canDecide: boolean }) {
+  const { data, reload } = useApi<any[]>("/admin/data-requests", ["privacy"]);
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const decide = (id: number, status: "done" | "refused") => async () => { await post(`/admin/data-requests/${id}/decision`, { status, note: notes[id] ?? "" }); toast("Saved"); reload(); };
+  const due = (d: string) => Math.ceil((new Date(d).getTime() + 45 * 864e5 - Date.now()) / 864e5);
+  return <div className="card stack" style={{ maxWidth: 640, marginTop: "1rem" }}>
+    <h3 style={{ margin: 0 }}>Privacy requests</h3>
+    <p className="small muted" style={{ margin: 0 }}>Copy-of-data and delete requests. Answer within 45 days (Texas privacy law). Business deletions: close jobs and payouts first, then delete.</p>
+    {!data?.length ? <div className="small muted">None yet.</div> : data.map((d) => <div key={d.id} className="row between wrap" style={{ borderTop: "1px solid var(--line)", paddingTop: ".5rem", gap: ".5rem" }}>
+      <div><div className="bold small">{d.kind === "delete" ? "Delete account" : "Copy of data"} · {d.who || "unknown"} <span className={`badge ${d.status === "pending" ? "warn" : ""}`}>{d.status}</span></div>
+        <div className="tiny muted">{when(d.created_at)}{d.status === "pending" ? ` · ${due(d.created_at)} days left` : d.done_by_name ? ` · by ${d.done_by_name}` : ""}{d.note ? ` · ${d.note}` : ""}</div></div>
+      {d.status === "pending" && canDecide && <div className="row wrap">
+        <input style={{ width: 160 }} placeholder="Note" aria-label="Note" value={notes[d.id] ?? ""} onChange={(e) => setNotes({ ...notes, [d.id]: e.target.value })} />
+        <Action className="btn-good btn-sm" run={decide(d.id, "done")}>Mark done</Action>
+        <Action className="btn-bad btn-sm" run={decide(d.id, "refused")}>Refuse</Action></div>}
+    </div>)}
   </div>;
 }

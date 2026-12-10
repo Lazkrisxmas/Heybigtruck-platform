@@ -72,6 +72,138 @@ export function DisputePolicy() {
       <h3 style={{ margin: 0 }}>For providers</h3>
       <p className="small" style={{ margin: 0 }}>You can report a fake or abusive request from the job page. If a customer disputes a job, we ask for your side and your photos before deciding. A customer who files false disputes can be blocked.</p>
     </div>
-    <p className="tiny muted" style={{ marginTop: "1rem" }}>We find the fix. We don't own the shops. {brand.name} connects you with independent providers; each provider is responsible for their work.</p>
+    <p className="tiny muted" style={{ marginTop: "1rem" }}><Link to="/policy/privacy">Privacy notice</Link> · <Link to="/policy/terms">Pilot terms</Link><br />We find the fix. We don't own the shops. {brand.name} connects you with independent providers; each provider is responsible for their work.</p>
   </PublicShell>;
+}
+
+const UPDATED = "December 10, 2026";
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return <><h3 style={{ margin: ".6rem 0 0" }}>{title}</h3><div className="small">{children}</div></>;
+}
+const ul = { margin: ".25rem 0", paddingLeft: "1.1rem" };
+
+/** L1: privacy notice. Every statement here must match what the code does; change both together. Pilot version, attorney review pending. */
+export function PrivacyPolicy() {
+  return <PublicShell>
+    <h1>Privacy notice</h1>
+    <p className="small muted">Last updated {UPDATED}. Pilot version for Dallas–Fort Worth. We'll tell you in the app before any important change.</p>
+    <div className="card stack">
+      <p className="small" style={{ margin: 0 }}><b>The short version:</b> we collect what we need to get your truck fixed and paid for safely. We don't sell your data. We don't share it for advertising. We don't use ad or tracking cookies. You can download or delete your data from the Account page.</p>
+
+      <Section title="What we collect">
+        <ul style={ul}>
+          <li><b>Account:</b> your name, mobile number and company. For businesses, also email, team members, business details, license, insurance papers and USDOT number.</li>
+          <li><b>Jobs:</b> the service you need, truck details (type, year, make, model, VIN, unit #), what's wrong, photos you add, chat messages, quotes, reviews and receipts.</li>
+          <li><b>Location:</b> the map pin and landmark you choose for the truck. If you allow it, your phone's location when you send a request, so we can catch fake bookings. For providers: live location while driving to a job, and location and time on arrival and truck photos.</li>
+          <li><b>Payments:</b> the amount, the card brand and the last 4 digits. Our payment processor handles full card numbers; we never see or store them. If a dispatcher pays by link, we keep the name they enter.</li>
+          <li><b>Optional profile:</b> ZIP code, fleet size, repair spending and language. Only if you tick the consent box.</li>
+          <li><b>Security:</b> scrambled (hashed) device and network IDs, sign-in records and fraud-check results.</li>
+        </ul>
+      </Section>
+
+      <Section title="How we use it">
+        <ul style={ul}>
+          <li>To send your request to nearby providers, and connect you with the one who accepts.</li>
+          <li>To take payment, send receipts and handle disputes and refunds.</li>
+          <li>To keep people safe: we check for fake accounts and bookings, look-alike links, and requests to pay outside the app (our system scans chat messages for this). Staff review anything flagged. We never block someone automatically without staff review during the pilot.</li>
+          <li>To send sign-in codes and job updates by text (see "Text messages" below).</li>
+          <li>To improve the service, using combined numbers (for example, jobs per week). Not to build ad profiles.</li>
+        </ul>
+      </Section>
+
+      <Section title="Who sees it">
+        <ul style={ul}>
+          <li><b>Providers:</b> before accepting, only the area, truck and problem. The provider who accepts sees your exact spot, name and phone.</li>
+          <li><b>Whoever you send a pay link to:</b> the job, truck, provider and price. Never your location or phone.</li>
+          <li><b>The public:</b> reviews show your first name only.</li>
+          <li><b>Our service companies:</b> hosting, database, payments and text messages, only to run {brand.name}, under contract.</li>
+          <li><b>The law:</b> when a valid legal request requires it, or to protect someone's safety.</li>
+        </ul>
+        <p style={{ margin: ".25rem 0" }}>We do not sell personal data. We do not share it for targeted advertising.</p>
+      </Section>
+
+      <Section title="How long we keep it">
+        <ul style={ul}>
+          <li>Phone location at request time, and device and network IDs: deleted after 90 days.</li>
+          <li>A provider's live location: deleted when the trip ends.</li>
+          <li>Job, payment and dispute records: kept as long as tax, payment and dispute rules require, without your name once you delete your account.</li>
+          <li>Blocked phone numbers: kept to stop repeat fraud.</li>
+        </ul>
+      </Section>
+
+      <Section title="Your choices and rights">
+        <ul style={ul}>
+          <li><b>Download your data</b> or <b>delete your account</b> from the Account page. Businesses can ask from the Account page too, and staff will reply.</li>
+          <li><b>Correct</b> your details in the app, or ask support.</li>
+          <li>Turn off location in your phone settings. You can still drop a pin on the map.</li>
+          <li>Texas residents and residents of other states with privacy laws can access, correct, delete and get a copy of their data. You can also opt out of sale, targeted ads and profiling, though we don't do any of these. We answer within 45 days. If we say no, you can appeal by replying to our answer. If the appeal is denied, you can contact your state Attorney General.</li>
+        </ul>
+      </Section>
+
+      <Section title="Text messages">
+        <p style={{ margin: ".25rem 0" }}>When you sign up with your mobile number, you agree to get sign-in codes and messages about your jobs. We don't send marketing texts unless you separately agree. Message and data rates may apply. Reply STOP to stop and HELP for help.</p>
+      </Section>
+
+      <Section title="Security">
+        <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and scrambled tokens. Staff access depends on their role, and every staff action is logged. If a breach affects your personal data, we'll tell you as the law requires.</p>
+      </Section>
+
+      <Section title="Children">
+        <p style={{ margin: ".25rem 0" }}>{brand.name} is for adults running or driving trucks. It isn't meant for anyone under 18.</p>
+      </Section>
+
+      <Section title="Contact">
+        <p style={{ margin: ".25rem 0" }}>Questions or requests: {brand.supportEmail}.</p>
+      </Section>
+    </div>
+    <p className="tiny muted" style={{ marginTop: "1rem" }}>See also: <Link to="/policy/terms">Pilot terms</Link> · <Link to="/policy/disputes">Dispute & refund policy</Link></p>
+  </PublicShell>;
+}
+
+/** L2: pilot terms. Short, plain, attorney review pending. */
+export function TermsPage() {
+  return <PublicShell>
+    <h1>Pilot terms</h1>
+    <p className="small muted">Last updated {UPDATED}. These apply during the Dallas–Fort Worth pilot. Full Terms of Service will replace them before launch.</p>
+    <div className="card stack">
+      <Section title="What HeyBigTruck is">
+        <p style={{ margin: ".25rem 0" }}>We find the fix. We don't own the shops. {brand.name} connects truck owners and drivers with independent repair, tire and towing providers. Each provider does the work and is responsible for it.</p>
+      </Section>
+      <Section title="Prices and payment">
+        <ul style={ul}>
+          <li>The provider sets the price. Every quote shows the all-in total, including our service fee, before you approve it.</li>
+          <li>A price change needs a new quote that you approve in the app.</li>
+          <li>Pay in the app to get a receipt, the job record and our <Link to="/policy/disputes">dispute & refund policy</Link>. Payments outside the app aren't protected.</li>
+          <li>During the pilot, providers pay no plan fee.</li>
+        </ul>
+      </Section>
+      <Section title="Safety checks">
+        <p style={{ margin: ".25rem 0" }}>To stop fraud and protect payments, we check sign-ins, locations and photos. We also scan in-app chat for phone numbers, outside payment links and look-alike links. Flagged activity goes to staff for review. We may limit or block an account that breaks these terms.</p>
+      </Section>
+      <Section title="Your account">
+        <ul style={ul}>
+          <li>Give true details. Keep your phone and sign-in codes to yourself.</li>
+          <li>Providers must keep a valid license and the insurance their services need: general liability, plus Garagekeepers for repair and tires, and On-hook for towing.</li>
+          <li>Don't post fake requests, fake reviews or someone else's truck photos.</li>
+          <li>You can delete your account at any time from the Account page.</li>
+        </ul>
+      </Section>
+      <Section title="Texts">
+        <p style={{ margin: ".25rem 0" }}>By signing up with a mobile number you agree to get sign-in codes and job updates by text. Message and data rates may apply. Reply STOP to stop and HELP for help.</p>
+      </Section>
+      <Section title="Privacy">
+        <p style={{ margin: ".25rem 0" }}>How we handle your data is in our <Link to="/policy/privacy">privacy notice</Link>.</p>
+      </Section>
+      <Section title="Contact">
+        <p style={{ margin: ".25rem 0" }}>{brand.supportEmail}</p>
+      </Section>
+    </div>
+  </PublicShell>;
+}
+
+/** L1/L2: small footer with the policy links, for sign-in and account pages. */
+export function PolicyLinks() {
+  return <p className="tiny muted center" style={{ marginTop: "1rem" }}>
+    <Link to="/policy/privacy">Privacy</Link> · <Link to="/policy/terms">Terms</Link> · <Link to="/policy/disputes">Disputes & refunds</Link>
+  </p>;
 }

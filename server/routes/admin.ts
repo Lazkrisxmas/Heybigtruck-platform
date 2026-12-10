@@ -328,6 +328,22 @@ adminRouter.get("/payments", h(async (_req, res) => {
   res.json({ rows, totals });
 }));
 
+/* ----- L4: privacy requests (delete / copy of data). Customers' own deletions are logged here as done. ----- */
+adminRouter.get("/data-requests", h(async (_req, res) => {
+  res.json(await q(`SELECT d.*, u.kind AS user_kind, u.email, u.phone, b.name AS done_by_name FROM data_requests d LEFT JOIN users u ON u.id=d.user_id
+      LEFT JOIN users b ON b.id=d.done_by ORDER BY (d.status='pending') DESC, d.created_at DESC LIMIT 200`));
+}));
+adminRouter.post("/data-requests/:id/decision", requireAdminRole("operations"), h(async (req, res) => {
+  const id = idParam(req.params.id);
+  const b = parse(z.object({ status: z.enum(["done", "refused"]), note: z.string().trim().max(500).default("") }), req.body);
+  if (b.status === "refused" && b.note.length < 3) throw bad("Write the reason (it is sent to the person).");
+  const r = await one("UPDATE data_requests SET status=$2, note=CASE WHEN $3='' THEN note ELSE $3 END, done_at=now(), done_by=$4 WHERE id=$1 AND status='pending' RETURNING id",
+    [id, b.status, b.note, req.user!.id]);
+  if (!r) throw conflict("This request isn't pending.");
+  await audit(req.user!.id, `privacy.request_${b.status}`, `data_request:${id}`, { note: b.note });
+  res.json({ ok: true });
+}));
+
 /* ----- F1 feature switches ----- */
 adminRouter.get("/settings", h(async (_req, res) => {
   const rows = await q(`SELECT s.key, s.updated_at, u.name AS updated_by_name FROM app_settings s LEFT JOIN users u ON u.id=s.updated_by`);

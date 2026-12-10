@@ -5,6 +5,7 @@ import { useAuth } from "../../auth";
 import { ErrorBox, Wordmark } from "../../components/ui";
 import { brand } from "../../../../shared/brand";
 import { LIVE_BUSINESS_TYPES } from "../../../../shared/constants";
+import { PolicyLinks } from "../public/PublicPages";
 
 interface Challenge { challenge: string; demoCode?: string; sentTo: string }
 
@@ -116,7 +117,7 @@ export function SignIn() {
         <div className="field"><label htmlFor="name">Your name</label><input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} /></div>
         <div className="field"><label htmlFor="company">Company or fleet (optional)</label><input id="company" value={company} onChange={(e) => setCompany(e.target.value)} /></div>
       </>}
-      <p className="small muted">We text you a code to prove a real person is behind this number. Message and data rates may apply.</p>
+      <p className="small muted">We text you a code to prove a real person is behind this number. By continuing you agree to get a sign-in code and job updates by text at this number. Message and data rates may apply. Reply STOP to stop, HELP for help. See our <Link to="/policy/terms">Terms</Link> and <Link to="/policy/privacy">Privacy notice</Link>.</p>
       <button className="btn-primary btn-block btn-big" disabled={busy}>{busy ? "Sending…" : "Text me a code"}</button>
       <p className="center small" style={{ marginTop: ".75rem" }}>{needsName ? <button type="button" className="btn-link" onClick={() => setNeedsName(false)}>I already have an account</button>
         : <button type="button" className="btn-link" onClick={() => setNeedsName(true)}>New here? Create an account</button>}</p>
@@ -128,9 +129,10 @@ export function SignIn() {
       <div className="field"><label htmlFor="pw">Password</label><input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
       <p className="small muted">New device? We'll also ask for a one-time code. HeyBigTruck staff get a code every time.</p>
       <button className="btn-dark btn-block btn-big" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-      <p className="center small" style={{ marginTop: ".75rem" }}>Repair shop, tow company, supplier or lender? <Link to="/join">List your business</Link></p>
+      <p className="center small" style={{ marginTop: ".75rem" }}>Repair shop, tire shop or tow company? <Link to="/join">List your business</Link></p>
     </form>}
     <DemoPicker />
+    <PolicyLinks />
   </div>;
 }
 
@@ -158,6 +160,7 @@ export function ProviderSignup() {
       <div className="field"><label htmlFor="em">Work email</label><input id="em" type="email" autoComplete="email" value={f.email} onChange={set("email")} required /></div>
       <div className="field"><label htmlFor="ph">Mobile number (US)</label><input id="ph" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} required /></div>
       <div className="field"><label htmlFor="pw">Password (10+ characters)</label><input id="pw" type="password" autoComplete="new-password" minLength={10} value={f.password} onChange={set("password")} required /></div>
+      <p className="small muted">By continuing you agree to get a sign-in code and job updates by text at this number. Message and data rates may apply. Reply STOP to stop, HELP for help. See our <Link to="/policy/terms">Terms</Link> and <Link to="/policy/privacy">Privacy notice</Link>.</p>
       <button className="btn-primary btn-block btn-big" disabled={busy}>{busy ? "Sending code…" : "Create business account"}</button>
       <p className="center small" style={{ marginTop: ".75rem" }}>Already listed? <Link to="/signin?as=business">Sign in</Link></p>
     </form>

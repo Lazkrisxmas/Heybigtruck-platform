@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, useState, type ReactNode } from "react";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
@@ -11,7 +11,7 @@ import { brand } from "../../shared/brand";
 import { AuthProvider, useAuth } from "./auth";
 import { useApi } from "./hooks";
 import { ago } from "./api";
-import { Action, Empty, Loading, serviceLabel, Toaster, Wordmark } from "./components/ui";
+import { Action, Empty, Loading, serviceLabel, toast, Toaster, Wordmark } from "./components/ui";
 import { ProviderSignup, SignIn } from "./pages/auth/SignIn";
 import { CustomerHome, MyRequests, NewRequest, ProviderProfile, Receipt, RequestDetail, Search } from "./pages/customer/Customer";
 import { BusinessProfile, Fleet, JobDetail, MyReviews, PlanBilling, ProviderHome, ProviderJobs, ProviderRequests, Team } from "./pages/provider/Provider";
@@ -20,8 +20,9 @@ import { FairPrice, SafeSpot, TowBillCheck, TruckDetail, Trucks } from "./pages/
 import { FreeTier } from "./pages/admin/FreeTier";
 import * as Pricing from "./pages/admin/Pricing";
 import * as Trust from "./pages/admin/Trust";
-import { post } from "./api";
-import { DisputePolicy, PayLinkPage } from "./pages/public/PublicPages";
+import { api, post } from "./api";
+const api_delete = (path: string, body: unknown) => api(path, { method: "DELETE", body });
+import { DisputePolicy, PayLinkPage, PolicyLinks, PrivacyPolicy, TermsPage } from "./pages/public/PublicPages";
 
 // Brand colors -> CSS variables (one file to rebrand: shared/brand.ts)
 const c = brand.colors;
@@ -76,7 +77,35 @@ function Account() {
       <Action className="btn" run={async () => { await post("/auth/signout"); location.href = "/signin"; }}>Sign out of this device</Action>
       <button className="btn-link" onClick={signOut}>Sign out</button>
     </div>
+    <PrivacyControls />
     <p className="tiny muted center" style={{ marginTop: "1.5rem" }}>{brand.honesty}<br />{brand.name} · {brand.domain} · Help: {brand.supportEmail}</p>
+    <PolicyLinks />
+  </div>;
+}
+
+/** L4: download or delete my data. Customers do it themselves; business accounts send a request to staff. */
+function PrivacyControls() {
+  const { me } = useAuth();
+  const [confirming, setConfirming] = useState(false);
+  const [typed, setTyped] = useState("");
+  if (!me || me.kind === "admin") return null;
+  return <div className="card stack" style={{ marginTop: "1rem" }}>
+    <h3 style={{ margin: 0 }}>Your data</h3>
+    {me.kind === "customer" ? <>
+      <a className="btn" href="/api/customer/my-data" download>⬇️ Download my data</a>
+      {!confirming ? <button className="btn-link" style={{ color: "var(--bad)" }} onClick={() => setConfirming(true)}>Delete my account</button>
+        : <div className="stack">
+          <div className="small">This removes your name, phone, trucks and saved contacts, and signs you out. Job and payment records stay without your name, as tax and dispute rules require. This can't be undone.</div>
+          <input aria-label="Type DELETE to confirm" placeholder="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <Action className="btn-bad" disabled={typed !== "DELETE"} run={async () => { await api_delete("/customer/me", { confirm: "DELETE" }); location.href = "/signin"; }}>Delete my account</Action>
+        </div>}
+    </> : <>
+      <div className="small muted">Business accounts have jobs, payouts and tax records, so a person at HeyBigTruck handles these requests.</div>
+      <div className="row wrap">
+        <Action className="btn btn-sm" run={async () => { await post("/provider/data-request", { kind: "access" }); toast("Request sent. Support will contact you."); }}>Request a copy of my data</Action>
+        <Action className="btn btn-sm btn-bad" confirm="Ask HeyBigTruck to delete your business account?" run={async () => { await post("/provider/data-request", { kind: "delete" }); toast("Request sent. Support will contact you."); }}>Request account deletion</Action>
+      </div>
+    </>}
   </div>;
 }
 
@@ -173,6 +202,8 @@ function Root() {
     <Routes>
       <Route path="/pay/:token" element={<PayLinkPage />} />
       <Route path="/policy/disputes" element={<DisputePolicy />} />
+      <Route path="/policy/privacy" element={<PrivacyPolicy />} />
+      <Route path="/policy/terms" element={<TermsPage />} />
       <Route path="*" element={<SignedInOrOut />} />
     </Routes>
     <Toaster />

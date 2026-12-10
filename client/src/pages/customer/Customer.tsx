@@ -233,7 +233,8 @@ export function NewRequest() {
       <div className="field"><label>Photos (optional)</label><PhotoUpload value={photos} onChange={setPhotos} /></div>
       <div className="field"><div className="row between"><label>Where is the truck?</label><button type="button" className="btn-sm" onClick={() => { setPin(null); ask(); }}>{asking ? "Locating…" : "📍 Use GPS"}</button></div>
         <PinPicker lat={here.lat} lng={here.lng} onChange={(lat, lng) => setPin({ lat, lng })} />
-        <div className="tiny muted" style={{ marginTop: ".25rem" }}>Tap the map to move the pin. Your exact spot and phone are shared only with the provider who accepts.</div></div>
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>Tap the map to move the pin. Your exact spot and phone are shared only with the provider who accepts.</div>
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>📍 If you allow location, we also save where your phone is when you send this, to stop fake bookings. It's deleted after 90 days. You can say no and just use the pin. <a href="/policy/privacy" target="_blank">Privacy notice</a></div></div>
       <div className="field"><label htmlFor="ad">Landmark or address (optional)</label><input id="ad" placeholder="I-20 WB near exit 470, Pilot fuel island" value={f.address} onChange={set("address")} maxLength={200} /></div>
       <button className="btn-primary btn-block btn-big" disabled={busy}>{busy ? "Sending…" : provider ? "Send to this provider" : "Send to nearby providers"}</button>
     </form>

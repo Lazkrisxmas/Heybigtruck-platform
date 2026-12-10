@@ -13,6 +13,7 @@ import { providerDiscountBadges } from "../lib/pricing.ts";
 import { getSettings } from "../lib/settings.ts";
 import { addFlag, enforced, userRisk } from "../lib/risk.ts";
 import { payQuote } from "../lib/payQuote.ts";
+import { deleteCustomer } from "../lib/privacy.ts";
 import { INTAKE_SYMPTOMS, isLiveService, LIVE_SERVICE_IDS, SERVICE_IDS, TRUCK_TYPES } from "../../shared/constants.ts";
 
 /* ------------------------------ Public: search + profiles ------------------------------ */
@@ -316,6 +317,35 @@ customerRouter.patch("/me", h(async (req, res) => {
   await q("UPDATE users SET name=$1, company=$2, dispatcher_name=COALESCE($4,dispatcher_name), dispatcher_contact=COALESCE($5,dispatcher_contact) WHERE id=$3",
     [b.name, b.company, req.user!.id, b.dispatcherName ?? null, b.dispatcherContact ?? null]);
   toUser(req.user!.id, "me", {});
+  res.json({ ok: true });
+}));
+
+/** L4: a copy of my data (what we hold about this customer), as a download. */
+customerRouter.get("/my-data", h(async (req, res) => {
+  const id = req.user!.id;
+  const [profile, trucks, requests, payments] = await Promise.all([
+    one(`SELECT name, phone, email, company, zip, language, fleet_size, repair_spend, dispatcher_name, dispatcher_contact, data_consent_at, sms_consent_at, created_at
+      FROM users WHERE id=$1`, [id]),
+    q("SELECT nickname, truck_type, year, make, model, vin, miles_per_year, created_at FROM customer_trucks WHERE user_id=$1 ORDER BY id", [id]),
+    q(`SELECT id, service, truck_type, truck_details, unit_number, description, urgency, status, lat, lng, address, device_lat, device_lng, created_at, completed_at
+      FROM requests WHERE customer_id=$1 ORDER BY id`, [id]),
+    q("SELECT request_id, total_cents, card_brand, card_last4, payer_name, created_at FROM payments WHERE customer_id=$1 ORDER BY id", [id]),
+  ]);
+  await audit(id, "privacy.export", `user:${id}`);
+  res.setHeader("Content-Disposition", 'attachment; filename="heybigtruck-my-data.json"');
+  res.json({ exported_at: new Date().toISOString(), profile, trucks, requests, payments,
+    note: "Chat messages and photos for each job are in the app. Ask support for a full copy." });
+}));
+
+/** L4: delete my account. Jobs under way must be finished or cancelled first. */
+customerRouter.delete("/me", h(async (req, res) => {
+  const { confirm } = parse(z.object({ confirm: z.literal("DELETE") }), req.body ?? {});
+  void confirm;
+  const busy = await one("SELECT 1 FROM requests WHERE customer_id=$1 AND status IN ('open','accepted','on_the_way','in_progress') LIMIT 1", [req.user!.id]);
+  if (busy) throw conflict("Finish or cancel your active requests first, then delete your account.");
+  await deleteCustomer(req.user!.id, req.user!.id);
+  await audit(req.user!.id, "privacy.delete_account", `user:${req.user!.id}`);
+  res.clearCookie("hbt_sid", { path: "/" });
   res.json({ ok: true });
 }));
 
