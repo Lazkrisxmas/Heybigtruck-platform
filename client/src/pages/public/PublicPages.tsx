@@ -1,78 +1,67 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { post, usd, when } from "../../api";
-import { useApi } from "../../hooks";
+import { Link } from "react-router-dom";
+import { DISPUTE_WINDOW_DAYS } from "../../../../shared/constants";
 import { brand } from "../../../../shared/brand";
-import { Action, ErrorBox, Loading, PriceBreakdown, Wordmark } from "../../components/ui";
+import { Wordmark } from "../../components/ui";
 
 function PublicShell({ children }: { children: React.ReactNode }) {
   return <><header className="topbar"><Link to="/"><Wordmark /></Link></header><div className="page">{children}</div></>;
 }
 
-/**
- * Batch 1: dispatcher pay-link page. Opens without an account. Shows only what the payer needs:
- * who, which truck, which provider, the price. Never the location, address or phone numbers.
- */
-export function PayLinkPage() {
-  const { token } = useParams();
-  const { data: d, error, loading, reload } = useApi<any>(`/public/pay/${token}`);
-  const [name, setName] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  if (loading) return <PublicShell><Loading /></PublicShell>;
-  if (error || !d) return <PublicShell><ErrorBox error={error ?? "This pay link isn't valid."} /></PublicShell>;
-  const payer = name ?? d.payerName ?? "";
-  return <PublicShell>
-    <h1>Approve & pay: {d.service_label.toLowerCase()} job</h1>
-    <p className="small muted">{d.customer} sent you this quote to pay through {brand.name}.</p>
-    {d.state === "paid" && <div className="alert ok">✅ This job is paid. Thank you. The driver and provider can see it in the app.</div>}
-    {d.state === "expired" && <div className="alert warn">This link expired. Ask the driver to send a new one from the app.</div>}
-    {(d.state === "replaced" || d.state === "revoked") && <div className="alert warn">The provider changed the quote, or a newer link was sent, so this link no longer works. Ask the driver for the new link.</div>}
-    <div className="card stack">
-      <div className="small"><b>Job:</b> {d.service_label} · {d.truck_type}{d.truck_details ? ` · ${d.truck_details}` : ""}{d.unit_number ? ` · Unit #${d.unit_number}` : ""}</div>
-      <div className="small"><b>Provider:</b> {d.provider_name} · {d.provider_city}, {d.provider_state} {d.provider_verified && <span className="badge verified">✓ License & insurance verified</span>}</div>
-      <div className="small muted">Quoted {when(d.quoted_at)}</div>
-      {d.note && <div className="small"><b>Included:</b> {d.note}</div>}
-      <PriceBreakdown b={d} view="customer" />
-    </div>
-    {d.state === "open" && <div className="card" style={{ marginTop: "1rem" }}>
-      <ErrorBox error={err} />
-      <div className="field"><label htmlFor="payer">Your name</label><input id="payer" value={payer} maxLength={80} onChange={(e) => setName(e.target.value)} /></div>
-      <Action className="btn-primary btn-block btn-big" disabled={payer.trim().length < 2} confirm={`Pay ${usd(d.total_cents)} now? (Demo: test card, no real charge)`} run={async () => {
-        setErr(null);
-        try { await post(`/public/pay/${token}/pay`, { expectedTotalCents: d.total_cents, payerName: payer }); reload(); }
-        catch (x: any) { setErr(x.message); reload(); }
-      }}>Approve & pay {usd(d.total_cents)}</Action>
-      <p className="tiny muted" style={{ marginTop: ".5rem" }}>🔒 Protected payment: paid through {brand.name}, with a receipt and a job record. If something goes wrong, our <Link to="/policy/disputes">dispute & refund policy</Link> applies. Link expires {when(d.expiresAt)}.</p>
-    </div>}
-  </PublicShell>;
-}
-
-/** Batch 1: replaces "no refunds". Pilot policy, to be confirmed by a US attorney before live launch. */
+/** D2 Dispute & Refund Policy. Combines main's workflow (D2) with PR 2's formal wording (C1, approved 2026-12-10).
+ *  Every statement must match the code (DISPUTE_WINDOW_DAYS, payout hold, one provider response, staff decision). Pilot version; attorney review pending. */
 export function DisputePolicy() {
   return <PublicShell>
-    <h1>Dispute & refund policy</h1>
-    <p className="small muted">Pilot version, Dallas–Fort Worth. This applies to jobs booked and paid in the {brand.name} app. Our full Terms of Service will replace this page before launch.</p>
+    <h1>Dispute & Refund Policy</h1>
+    <p className="small muted">Effective date: {UPDATED}. This policy applies to jobs in the {brand.name} pilot in the Dallas–Fort Worth area that are paid with Protected Payment in the app. Full Terms of Service will replace it before general launch.</p>
     <div className="card stack">
-      <h3 style={{ margin: 0 }}>When you get money back</h3>
-      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
-        <li><b>Provider didn't show up.</b> You paid in the app and nobody came: full refund.</li>
-        <li><b>Charged more than you approved.</b> Every price change needs a new quote that you approve in the app. If you were charged more than the quote you approved, we refund the difference.</li>
-        <li><b>Work not done or not finished.</b> If we confirm the work you paid for wasn't done, you get a full or partial refund, depending on what was done.</li>
-      </ul>
-      <h3 style={{ margin: 0 }}>How we decide</h3>
-      <p className="small" style={{ margin: 0 }}>A real person at {brand.name} looks at the job record: the quotes, the timeline, arrival photos and location, chat messages, and what both sides tell us. We contact the provider before we decide. When the provider is at fault, the refund comes out of the provider's payout.</p>
-      <h3 style={{ margin: 0 }}>What this doesn't cover</h3>
-      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
-        <li>Money paid outside the app (cash, Zelle, a card reader in the truck). We have no record of it, so we can't get it back.</li>
-        <li>Damage to your truck or cargo. That's a claim on the provider's insurance (Garagekeepers for shops and tire work, On-hook for towing). Every provider must have it on file, and we help you file the claim.</li>
-        <li>A part that fails later. Ask the provider about their parts and labor warranty before you approve the quote.</li>
-      </ul>
-      <h3 style={{ margin: 0 }}>How to open a dispute</h3>
-      <p className="small" style={{ margin: 0 }}>Open the job in the app and tap <b>Report a problem</b>, or email {brand.supportEmail} with your receipt number. Please do it within 7 days of the job. We reply within 2 business days.</p>
-      <h3 style={{ margin: 0 }}>For providers</h3>
-      <p className="small" style={{ margin: 0 }}>You can report a fake or abusive request from the job page. If a customer disputes a job, we ask for your side and your photos before deciding. A customer who files false disputes can be blocked.</p>
+      <Section title="Overview">
+        <p style={{ margin: ".25rem 0" }}>When you approve a quote and pay through {brand.name}, your payment is covered by this policy. If something goes wrong, you may open a dispute within {DISPUTE_WINDOW_DAYS} days of payment. The provider's payout for that job is held while a member of our staff reviews the job record and both sides of the matter.</p>
+      </Section>
+      <Section title="Protected Payment">
+        <p style={{ margin: ".25rem 0" }}>Protected Payment covers jobs paid in the app by card, Apple Pay, Google Pay, bank transfer (ACH), fleet money code, or a split between a money code and a card, including payments made by a dispatcher through a pay link. Payments made outside the app, such as cash, Zelle or a card reader in the provider's vehicle, are not covered.</p>
+      </Section>
+      <Section title="What this policy covers">
+        <ul style={ul}>
+          <li>The provider did not arrive.</li>
+          <li>The work you paid for was not done, or was not completed.</li>
+          <li>You were charged more than the quote you approved. Every price change requires a new quote that you approve in the app.</li>
+          <li>The same problem returned within {DISPUTE_WINDOW_DAYS} days of the job.</li>
+          <li>You were charged twice for the same job.</li>
+        </ul>
+      </Section>
+      <Section title="What this policy does not cover">
+        <ul style={ul}>
+          <li>Payments, or additional work, agreed outside the app.</li>
+          <li>Work completed as quoted that you no longer want.</li>
+          <li>Problems unrelated to the job.</li>
+          <li>Damage to your vehicle or cargo. This is a claim against the provider's insurance (Garagekeepers coverage for repair and tire work, On-hook coverage for towing), which every provider must have on file. We will assist you in filing the claim.</li>
+          <li>A part that fails after the dispute window. Please ask the provider about its parts and labor warranty before you approve the quote.</li>
+        </ul>
+      </Section>
+      <Section title="How to open a dispute">
+        <p style={{ margin: ".25rem 0" }}>Open the job in the app, select <b>Open a dispute</b>, choose the reason and describe what happened. If a dispatcher paid through a pay link, the driver may open the dispute in the app, or the dispatcher may contact {brand.supportEmail} with the receipt number.</p>
+      </Section>
+      <Section title="How we review a dispute">
+        <ul style={ul}>
+          <li>The provider's payout for the job is held until we decide.</li>
+          <li>We review the job record: quotes and price changes, the timeline, chat messages, photos, the arrival check and location data.</li>
+          <li>The provider is notified and may submit its response once.</li>
+        </ul>
+      </Section>
+      <Section title="Our decision">
+        <p style={{ margin: ".25rem 0" }}>We aim to decide within 5 business days. The decision is a full refund, a partial refund or no refund, with the reason, and both you and the provider see it in the app. Where the provider is at fault, the refund is recovered from the provider's payout.</p>
+      </Section>
+      <Section title="Your card issuer or bank">
+        <p style={{ margin: ".25rem 0" }}>You may contact your card issuer or bank at any time. We recommend opening a dispute with us first, because it is usually faster.</p>
+      </Section>
+      <Section title="For providers">
+        <p style={{ margin: ".25rem 0" }}>Providers may report a fake or abusive request from the job page. A customer who files false disputes may have their account blocked. During the pilot providers pay no monthly fee; if monthly plans are introduced later, plan fees are not refundable except where required by law.</p>
+      </Section>
+      <Section title="Contact">
+        <p style={{ margin: ".25rem 0" }}>For questions about this policy, contact {brand.supportEmail} with your receipt number.</p>
+      </Section>
     </div>
-    <p className="tiny muted" style={{ marginTop: "1rem" }}><Link to="/policy/privacy">Privacy notice</Link> · <Link to="/policy/terms">Pilot terms</Link><br />We find the fix. We don't own the shops. {brand.name} connects you with independent providers; each provider is responsible for their work.</p>
+    <p className="tiny muted" style={{ marginTop: "1rem" }}><Link to="/policy/privacy">Privacy notice</Link> · <Link to="/policy/terms">Pilot terms</Link><br />{brand.name} connects you with independent providers. Each provider is responsible for its own work.</p>
   </PublicShell>;
 }
 
@@ -94,11 +83,14 @@ export function PrivacyPolicy() {
 
       <Section title="What data we collect">
         <ul style={ul}>
-          <li><b>Account information:</b> your name, mobile number and company. For business accounts, also email address, team members, business details, license, insurance documents and USDOT number.</li>
+          <li><b>Account information:</b> your name, mobile number and company, and, if you choose to add them, your fleet size and your dispatcher's name, phone number and email address. For business accounts, also email address, team members, business details, license, insurance documents by type with their expiry dates, and USDOT number.</li>
           <li><b>Job information:</b> the service requested, vehicle details (type, year, make, model, VIN and unit number), the problem description, photos you upload, chat messages, quotes, reviews and receipts.</li>
           <li><b>Location information:</b> the map pin and landmark you select for the vehicle and, with your device permission, your phone's location at the time you submit a request, which we use to detect fraudulent bookings. For providers, live location while traveling to a job, and the location and time recorded with arrival and vehicle photos.</li>
-          <li><b>Payment information:</b> the amount, card brand and last four digits. Full card numbers are handled by our payment processor; we do not receive or store them. When a third party pays through a pay link, we record the name they provide.</li>
-          <li><b>Optional profile information:</b> ZIP code, fleet size, repair spending and preferred language, collected only with your consent.</li>
+          <li><b>Payment information:</b> the amount, the payment method (card, Apple Pay, Google Pay, bank transfer, fleet money code, or a split between a money code and a card), and the brand and last four digits. Full card and bank account numbers are handled by our payment processor; we do not receive or store them. When a dispatcher pays through a pay link, we record the name they provide.</li>
+          <li><b>Fleet money codes:</b> when you pay with a Comdata, EFS or WEX money code, we keep the full code only until our finance staff confirm it with the issuer. It is then deleted, and only its last four digits remain on the payment record. A code that has not been checked is deleted after 7 days.</li>
+          <li><b>Pay link details:</b> the name and phone number or email address you enter when you send a pay link to a dispatcher.</li>
+          <li><b>Disputes:</b> the reason and details you provide when you open a dispute, the provider's response, and our decision.</li>
+          <li><b>Optional profile information:</b> ZIP code, fleet size, repair spending and preferred language (English or Spanish), collected only with your consent.</li>
           <li><b>Security information:</b> hashed device and network identifiers, sign-in records and fraud-prevention results.</li>
         </ul>
       </Section>
@@ -108,7 +100,8 @@ export function PrivacyPolicy() {
           <li>To send your request to nearby providers and connect you with the provider who accepts it.</li>
           <li>To process payments, issue receipts, and resolve disputes and refunds.</li>
           <li>To protect users and prevent fraud, including detecting fake accounts and bookings, deceptive links and requests to pay outside the app. Our systems review in-app chat messages for these purposes. Flagged activity is reviewed by our staff, and during the pilot no account is blocked without staff review.</li>
-          <li>To send sign-in codes and job updates by text message (see "Text messages" below).</li>
+          <li>To send sign-in codes, job updates and pay links by text message, and, for providers who opt in, urgent job alerts (see "Text messages" below).</li>
+          <li>To show the app in your preferred language.</li>
           <li>To improve our service using aggregated information, such as jobs per week. We do not build advertising profiles.</li>
         </ul>
       </Section>
@@ -116,9 +109,10 @@ export function PrivacyPolicy() {
       <Section title="Who sees your data">
         <ul style={ul}>
           <li><b>Providers:</b> before a job is accepted, providers see only the general area, vehicle and problem. The provider who accepts the job sees your exact location, name and phone number.</li>
-          <li><b>Pay link recipients:</b> the person you send a pay link to sees the job, vehicle, provider and price, but not your location or phone number.</li>
+          <li><b>Pay link recipients:</b> the person you send a pay link to sees your first name and company, the job, the vehicle (including unit number and VIN), the provider and the price. They do not see your location or phone number.</li>
+          <li><b>Disputes:</b> if you open a dispute, the provider on that job sees the reason and details you give, and both of you see our decision.</li>
           <li><b>The public:</b> published reviews show your first name only.</li>
-          <li><b>Service providers:</b> companies that provide hosting, database, payment and text-message services to {brand.name}, under contract and only to operate our service.</li>
+          <li><b>Service providers:</b> companies that provide hosting, database, payment and text-message services to {brand.name}, under contract and only to operate our service. To confirm a fleet money code, our finance staff share the code with the company that issued it.</li>
           <li><b>Legal and safety:</b> when required by a valid legal request, or when necessary to protect the safety of any person.</li>
         </ul>
         <p style={{ margin: ".25rem 0" }}>We do not sell personal data. We do not share it for targeted advertising.</p>
@@ -128,6 +122,9 @@ export function PrivacyPolicy() {
         <ul style={ul}>
           <li>Phone location recorded at request time, and device and network identifiers: deleted after 90 days.</li>
           <li>Provider live location: deleted when the trip ends.</li>
+          <li>Record of text messages sent (phone number and message): deleted after 90 days.</li>
+          <li>Full fleet money codes: deleted once checked by our staff, and in any case after 7 days.</li>
+          <li>The phone number or email address entered for a pay link: deleted 30 days after the link is created.</li>
           <li>Job, payment and dispute records: retained for as long as tax, payment and dispute requirements apply. If you delete your account, these records are kept without your name.</li>
           <li>Blocked phone numbers: retained to prevent repeat fraud.</li>
         </ul>
@@ -143,11 +140,11 @@ export function PrivacyPolicy() {
       </Section>
 
       <Section title="Text messages">
-        <p style={{ margin: ".25rem 0" }}>By registering with your mobile number, you agree to receive sign-in codes and messages about your jobs. We do not send marketing text messages without your separate consent. Message and data rates may apply. Reply STOP to opt out or HELP for assistance.</p>
+        <p style={{ margin: ".25rem 0" }}>By registering with your mobile number, you agree to receive sign-in codes and messages about your jobs. When you send a pay link to a dispatcher's phone number, we send that person one text message containing the link. Providers receive automated urgent job alerts only if a business owner or dispatcher turns them on in the Account page and agrees to the text-message terms shown there; we record the time and the wording agreed to, and alerts can be turned off at any time. We do not send marketing text messages without your separate consent. Message and data rates may apply. Reply STOP to opt out or HELP for assistance.</p>
       </Section>
 
       <Section title="Security">
-        <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and hashed tokens. Staff access is limited by role, and staff actions are logged. If a security incident affects your personal data, we will notify you as required by law.</p>
+        <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and hashed tokens; a pay link can be paid once and expires after 24 hours. Staff access is limited by role (for example, only finance staff and the owner can see a full money code), and staff actions are logged. If a security incident affects your personal data, we will notify you as required by law.</p>
       </Section>
 
       <Section title="Children">

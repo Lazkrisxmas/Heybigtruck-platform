@@ -21,7 +21,7 @@ export async function startOtp(opts: { purpose: "signup" | "signin"; userId?: nu
   return { challenge, sentTo: masked };
 }
 
-async function sendText(to: string, body: string) {
+export async function sendText(to: string, body: string) {
   const { sid, token } = config.twilio;
   const from = process.env.TWILIO_FROM_NUMBER;
   if (!sid || !token || !from) throw new HttpError(503, "Text messages are not set up yet. Please contact support.", "sms_unavailable");

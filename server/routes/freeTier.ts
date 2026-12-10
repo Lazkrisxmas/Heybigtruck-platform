@@ -26,7 +26,7 @@ async function ownFile(fileId: number | null | undefined, userId: number) {
 
 /* ---- D4 profile + consent ---- */
 freeRouter.get("/profile", h(async (req, res) => {
-  const u = await one("SELECT zip, language, fleet_size, repair_spend, data_consent_at FROM users WHERE id=$1", [req.user!.id]);
+  const u = await one("SELECT zip, locale AS language, fleet_size, repair_spend, data_consent_at FROM users WHERE id=$1", [req.user!.id]);
   const s = await one("SELECT answer FROM wtp_survey WHERE user_id=$1", [req.user!.id]);
   res.json({ ...u, survey: s?.answer ?? null });
 }));
@@ -38,7 +38,7 @@ freeRouter.put("/profile", h(async (req, res) => {
     repairSpend: z.enum(["under_1k", "1k_5k", "5k_20k", "over_20k"]),
     consent: z.literal(true, { message: "Please agree so we can save your details." }),
   }), req.body);
-  await q(`UPDATE users SET zip=$1, language=$2, fleet_size=$3, repair_spend=$4, data_consent_at=COALESCE(data_consent_at, now()) WHERE id=$5`,
+  await q(`UPDATE users SET zip=$1, locale=$2, fleet_size=$3, repair_spend=$4, data_consent_at=COALESCE(data_consent_at, now()) WHERE id=$5`,
     [b.zip, b.language, b.fleetSize, b.repairSpend, req.user!.id]);
   toUser(req.user!.id, "me", {});
   res.json({ ok: true });
@@ -182,7 +182,7 @@ adminFreeRouter.get("/free-tier", h(async (_req, res) => {
 }));
 
 adminFreeRouter.get("/tow-bill-checks", h(async (_req, res) => {
-  res.json(await q(`SELECT c.*, u.name AS customer_name, u.phone, u.language, a.name AS answered_by_name FROM tow_bill_checks c
+  res.json(await q(`SELECT c.*, u.name AS customer_name, u.phone, u.locale AS language, a.name AS answered_by_name FROM tow_bill_checks c
       JOIN users u ON u.id=c.user_id LEFT JOIN users a ON a.id=c.answered_by ORDER BY (c.status='open') DESC, c.created_at DESC LIMIT 200`));
 }));
 adminFreeRouter.post("/tow-bill-checks/:id/answer", requireAdminRole("support", "operations"), h(async (req, res) => {

@@ -134,7 +134,7 @@ export function Markup() {
 export function Payments() {
   const { data, loading, error, reload } = useApi<any>("/admin/payments", ["request"]);
   return <div className="page wide"><h1>Payments</h1>
-    <p className="small muted">Job payments made in the app. Demo payments are simulated: no cards are charged and no card data is stored.</p>
+    <p className="small muted">Job payments made with Protected Payment (card, Apple Pay, Google Pay, bank, fleet money codes, splits). Demo payments are simulated: nothing is charged and no card or bank data is stored.</p>
     <ErrorBox error={error} retry={reload} />
     {loading || !data ? <Loading /> : <>
       <div className="kpis">
@@ -144,11 +144,32 @@ export function Payments() {
         <div className="kpi"><div className="v">{usd(data.totals.discounts)}</div><div className="l">Discounts (provider funded)</div></div>
         <div className="kpi"><div className="v">{data.totals.n}</div><div className="l">Payments 30d</div></div>
       </div>
-      {!data.rows.length ? <Empty icon="💳" title="No payments yet" /> : <div className="table-wrap" style={{ marginTop: "1rem" }}><table className="table"><thead><tr><th>When</th><th>Job</th><th>Customer</th><th>Provider</th><th>Paid</th><th>Discount</th><th>Platform</th><th>Payout</th></tr></thead><tbody>
+      <MoneyCodes rows={data.rows.filter((p: any) => p.status === "pending_verification")} canSee={data.can_see_codes} reload={reload} />
+      {!data.rows.length ? <Empty icon="💳" title="No payments yet" /> : <div className="table-wrap" style={{ marginTop: "1rem" }}><table className="table"><thead><tr><th>When</th><th>Job</th><th>Customer</th><th>Provider</th><th>Paid</th><th>Method</th><th>Discount</th><th>Platform</th><th>Payout</th></tr></thead><tbody>
         {data.rows.map((p: any) => <tr key={p.id}><td className="small">{when(p.created_at)}</td><td className="small"><Link to={`/admin/requests/${p.request_id}`}>#{p.request_id}</Link> {serviceLabel(p.service)}</td>
           <td className="small">{p.customer_name}</td><td className="small">{p.provider_name}</td><td className="bold">{usd(p.total_cents)}</td>
+          <td className="small">{p.card_brand}{p.payer === "dispatcher" ? " · dispatcher" : ""}{p.status !== "paid" ? <> <span className="badge warn">{p.status.replace("_", " ")}</span></> : null}</td>
           <td className="small">{p.discount_cents ? `−${usd(p.discount_cents)}` : "—"}</td><td className="small">{usd(p.platform_cents)}</td><td className="small">{usd(p.provider_payout_cents)}{p.simulated && <> <span className="badge">test</span></>}</td></tr>)}
       </tbody></table></div>}
     </>}
+  </div>;
+}
+
+/** H16: fleet money codes wait here until Finance confirms each one with Comdata, EFS or WEX. */
+function MoneyCodes({ rows, canSee, reload }: { rows: any[]; canSee: boolean; reload: () => void }) {
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  if (!rows.length) return null;
+  return <div className="card stack" style={{ marginTop: "1rem", borderColor: "var(--warn)" }}>
+    <h3 style={{ margin: 0 }}>Money codes to check ({rows.length})</h3>
+    <p className="small muted" style={{ margin: 0 }}>Call or log in to the issuer and confirm the code and amount before you mark it checked. The provider isn't paid until you do. {canSee ? "The full code is wiped once you decide." : "Only Owner and Finance see full codes."}</p>
+    {rows.map((p) => <div key={p.id} className="row wrap between" style={{ borderTop: "1px solid var(--line)", paddingTop: ".5rem", gap: ".5rem" }}>
+      <div className="small"><Link to={`/admin/requests/${p.request_id}`}>#{p.request_id}</Link> · <b>{usd(p.total_cents)}</b> · {p.card_brand}{p.payer === "dispatcher" ? ` · dispatcher ${p.payer_name}` : ""}
+        {p.parts?.length > 1 && <div className="tiny muted">{p.parts.map((x: any) => `${x.label} ${usd(x.cents)}`).join(" + ")}</div>}
+        <div>Code: <b style={{ fontFamily: "monospace" }}>{canSee ? p.money_code : "••••" + p.card_last4}</b></div></div>
+      {canSee && <div className="row wrap" style={{ gap: ".4rem" }}>
+        <input aria-label="Reason if rejected" placeholder="Reason if rejected" value={notes[p.id] ?? ""} onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })} style={{ width: 180 }} />
+        <Action className="btn-good btn-sm" run={async () => { await post(`/admin/payments/${p.id}/money-code`, { decision: "verified" }); toast("Code checked. Marked paid."); reload(); }}>Checked, it's good</Action>
+        <Action className="btn-bad btn-sm" disabled={(notes[p.id] ?? "").trim().length < 3} run={async () => { await post(`/admin/payments/${p.id}/money-code`, { decision: "rejected", note: notes[p.id] }); toast("Rejected. The driver can pay another way."); reload(); }}>Reject</Action></div>}
+    </div>)}
   </div>;
 }

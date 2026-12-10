@@ -96,3 +96,22 @@ test("90-day purge removes old phone GPS and device IDs, keeps recent ones and t
   assert.ok((await one("SELECT device_lat FROM requests WHERE id=$1", [r2.body.id])).device_lat != null);
   assert.equal((await one("SELECT count(*)::int n FROM user_signals WHERE user_id=$1", [c.id])).n, 0);
 });
+
+test("C5: text log older than 90 days and unchecked money codes older than 7 days are wiped; recent ones stay", async () => {
+  await q("INSERT INTO sms_log(user_id,to_phone,kind,body,simulated,created_at) VALUES (NULL,'+12145550100','pay_link','old',true, now() - interval '91 days'), (NULL,'+12145550101','pay_link','new',true, now())");
+  const pay = await one("SELECT id FROM payments ORDER BY id LIMIT 1");
+  assert.ok(pay, "seed has a payment");
+  await q("UPDATE payments SET money_code_secret='EFS-OLD-123456', created_at = now() - interval '8 days' WHERE id=$1", [pay.id]);
+  const out = await purgeOldData();
+  assert.ok(out.smsLog >= 1 && out.moneyCodes >= 1);
+  assert.equal((await one("SELECT count(*)::int n FROM sms_log WHERE body='old'")).n, 0);
+  assert.equal((await one("SELECT count(*)::int n FROM sms_log WHERE body='new'")).n, 1);
+  assert.equal((await one("SELECT money_code_secret FROM payments WHERE id=$1", [pay.id])).money_code_secret, null);
+});
+
+test("C6: the policy pages describe the combined build (money codes, urgent texts, 5-day dispute decision)", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../client/src/pages/public/PublicPages.tsx", import.meta.url), "utf8");
+  for (const s of ["Fleet money codes", "urgent job alerts", "deleted after 90 days", "5 business days", "Protected Payment"]) assert.ok(src.includes(s), s);
+  assert.ok(!/no refunds/i.test(src));
+});

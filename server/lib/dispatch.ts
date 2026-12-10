@@ -8,11 +8,11 @@ import { toAdmins, toProviderAt, toUser, toProvider } from "./realtime.ts";
 /**
  * Finds approved providers who offer the service and cover the location, then creates offers.
  * Every matching provider is alerted at the same moment: a paid plan never buys an earlier alert
- * ("ranking you can't buy", approved 2026-12-04, fixed in Batch 1). During the pilot (pilot_free_plans)
+ * ("ranking you can't buy", approved 2026-12-04, fixed in Batch 1). During the pilot (subscriptions_enabled off)
  * the subscription check and the plan's area cap are off, because every provider is on the free plan.
  */
 export async function createOffers(c: pg.PoolClient, req: { id: number; service: string; lat: number; lng: number; urgency: "urgent" | "planned"; mode: "quick" | "direct"; target_provider_id: number | null }) {
-  const pilot = (await getSettings()).pilot_free_plans;
+  const pilot = !(await getSettings()).subscriptions_enabled;
   const dist = milesSql("$2", "$3", "p.");
   const params: unknown[] = [req.service, req.lat, req.lng, req.id];
   let where = pilot

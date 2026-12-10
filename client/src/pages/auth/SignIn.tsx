@@ -4,7 +4,8 @@ import { api, post } from "../../api";
 import { useAuth } from "../../auth";
 import { ErrorBox, Wordmark } from "../../components/ui";
 import { brand } from "../../../../shared/brand";
-import { LIVE_BUSINESS_TYPES } from "../../../../shared/constants";
+import { BUSINESS_TYPES, PILOT_BUSINESS_TYPES } from "../../../../shared/constants";
+import { LangSwitch } from "../public/Public";
 import { PolicyLinks } from "../public/PublicPages";
 
 interface Challenge { challenge: string; demoCode?: string; sentTo: string }
@@ -94,7 +95,7 @@ export function SignIn() {
   if (ch) return <div className="auth-wrap"><div style={{ marginBottom: "1.5rem" }}><Wordmark /></div><CodeStep ch={ch} onDone={done} onBack={() => setCh(null)} /></div>;
 
   return <div className="auth-wrap">
-    <div style={{ marginBottom: "1.25rem" }}><Wordmark /></div>
+    <div className="row between" style={{ marginBottom: "1.25rem", width: "100%" }}><Wordmark /><LangSwitch /></div>
     <h1>{needsName && tab === "customer" ? "Create your account" : "Sign in"}</h1>
     <p className="bold" style={{ marginBottom: 0 }}>{brand.tagline}</p>
     <p className="muted">{brand.subline}</p>
@@ -137,9 +138,9 @@ export function SignIn() {
 }
 
 export function ProviderSignup() {
-  const { refresh } = useAuth();
+  const { refresh, config } = useAuth();
   const nav = useNavigate();
-  const [f, setF] = useState({ businessName: "", businessType: LIVE_BUSINESS_TYPES[0] as string, name: "", email: "", phone: "", password: "" });
+  const [f, setF] = useState({ businessName: "", businessType: PILOT_BUSINESS_TYPES[0] as string, name: "", email: "", phone: "", password: "" });
   const [ch, setCh] = useState<Challenge | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -148,14 +149,14 @@ export function ProviderSignup() {
   return <div className="auth-wrap">
     <div style={{ marginBottom: "1.25rem" }}><Wordmark /></div>
     <h1>List your business</h1>
-    <p className="muted">Get live job alerts from truck owners and fleets near you. Start with a 30-day free trial of Pro. No per-lead fees.</p>
+    <p className="muted">Get live job alerts from truck owners and fleets near you. {config.features.subscriptions ? "Start with a 30-day free trial of Pro. No per-lead fees." : "Pilot: $0 a month and no per-lead fees. Repair, tires and towing."}</p>
     <ErrorBox error={err} />
     <form onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr(null);
       try { setCh(await post("/auth/provider/signup", f)); } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
     }}>
       <div className="field"><label htmlFor="bn">Business name</label><input id="bn" value={f.businessName} onChange={set("businessName")} required minLength={2} /></div>
-      <div className="field"><label htmlFor="bt">Business type</label><select id="bt" value={f.businessType} onChange={set("businessType")}>{LIVE_BUSINESS_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+      <div className="field"><label htmlFor="bt">Business type</label><select id="bt" value={f.businessType} onChange={set("businessType")}>{(config.features.extraServices ? BUSINESS_TYPES : PILOT_BUSINESS_TYPES).map((t) => <option key={t}>{t}</option>)}</select></div>
       <div className="field"><label htmlFor="yn">Your name</label><input id="yn" autoComplete="name" value={f.name} onChange={set("name")} required /></div>
       <div className="field"><label htmlFor="em">Work email</label><input id="em" type="email" autoComplete="email" value={f.email} onChange={set("email")} required /></div>
       <div className="field"><label htmlFor="ph">Mobile number (US)</label><input id="ph" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} required /></div>

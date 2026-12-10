@@ -101,7 +101,7 @@ export const SCENARIOS = {
     title: "Banned or cloned businesses coming back",
     story: "A business copies another carrier's USDOT number, a provider books fake jobs with their own second account, and a banned customer returns with a new SIM. Scenarios 1, 2, 15 and 32.",
     devil: [
-      "A new phone AND a new device AND a new network looks like a new person. The live FMCSA lookup (go-live) and document checks are the stronger tool against cloned carriers.",
+      "A new phone AND a new device AND a new network looks like a new person. A manual FMCSA SAFER check and document review are the stronger tool against cloned carriers.",
       "Families and small fleets share phones and Wi-Fi. That's why a shared connection is a small signal and only a shared device or phone number is a big one, and staff decide.",
       "Footprints are stored as one-way hashes, never shown to users, and only compared for safety.",
     ],
@@ -596,7 +596,9 @@ async function chameleon(ctx: Ctx) {
     `${st(set)}, accept ${st(blocked)}, held: ${both.filter((b) => b.usdot_clash).length} of 2`, set.status === 200 && blocked.status === 403 && blocked.json?.code === "usdot_review" && both.every((b) => b.usdot_clash));
   // Batch 1: approval needs the insurance the services require (GL, Garagekeepers for repair, On-hook for towing). Lab placeholder file.
   const doc = await one("INSERT INTO files(owner_id,stored_name,mime,size) VALUES ($1,'lab-insurance','application/pdf',1000) RETURNING id", [real.owner.id]);
-  await q("UPDATE providers SET license_file=$1, insurance_file=$1, garagekeepers_file=$1, on_hook_file=$1 WHERE id=$2", [doc.id, real.id]);
+  await q("UPDATE providers SET license_file=$1, insurance_file=$1 WHERE id=$2", [doc.id, real.id]);
+  await q(`INSERT INTO provider_policies(provider_id,kind,file_id,expires_at) SELECT $2, k, $1, current_date + 300 FROM unnest(ARRAY['general_liability','garagekeepers','on_hook']) k
+      ON CONFLICT (provider_id,kind) DO UPDATE SET file_id=EXCLUDED.file_id, expires_at=EXCLUDED.expires_at`, [doc.id, real.id]);
   await ops.c.post(`/api/admin/providers/${real.id}/docs`, { decision: "approve", note: "LAB: checked FMCSA, real owner" });
   const okAgain = await real.owner.c.post(`/api/provider/offers/${r.json?.id}/accept`);
   check(ctx, "The real owner is cleared fast", "Staff approve the real carrier's documents", "Real carrier can take jobs again; the clone stays held", `real ${st(okAgain)}`, okAgain.status === 200);

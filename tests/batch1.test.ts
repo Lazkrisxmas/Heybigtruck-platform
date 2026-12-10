@@ -1,4 +1,5 @@
-/** Batch 1 (approved 2026-12-10): pilot scope, free provider plan, insurance types, fleet fields, dispatcher pay-link. */
+/** Batch 1 (approved 2026-12-10): pilot scope, free provider plan, insurance types, fleet fields. Combined with main (C1, 2026-12-10):
+ *  the dispatcher pay link is main's version and is tested in handoff.test.ts. */
 process.env.APP_ENV = "demo";
 process.env.DEMO_MODE = "true";
 process.env.AUTH_RATE_LIMIT = "10000";
@@ -49,7 +50,6 @@ async function quotedJob(c: any, p: { agent: any }, extra: object = {}) {
   return { id: r.body.id as number, quoteId: qt.body.quoteId as number, total: qt.body.total_cents as number };
 }
 const setSetting = (key: string, value: unknown) => q("INSERT INTO app_settings(key,value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2", [key, JSON.stringify(value)]);
-const tokenOf = (url: string) => url.split("/pay/")[1];
 
 before(async () => { await migrate(false); await seed(); });
 after(async () => { await pool.end(); });
@@ -57,7 +57,7 @@ after(async () => { await pool.end(); });
 test("only Repair, Towing and Tires are live: other services are refused and hidden from search", async () => {
   const c = await customer();
   const r = await c.post("/api/customer/requests").set(H).send({ ...tow, service: "parts" }).expect(400);
-  assert.equal(r.body.code, "service_not_live");
+  assert.equal(r.body.code, "service_unavailable");
   const s = await request(app).get("/api/public/providers").query({ lat: 32.7, lng: -96.8, service: "rental" }).expect(200);
   assert.deepEqual(s.body, []);
 });
@@ -78,14 +78,15 @@ test("pilot: free plan reaches providers without a paid subscription, no Preferr
 
 test("insurance by type: towing needs On-hook before documents can be approved", async () => {
   const p = await towProvider();
-  await q("UPDATE providers SET on_hook_file=NULL, docs_status='pending' WHERE id=$1", [p.id]);
+  await q("DELETE FROM provider_policies WHERE provider_id=$1 AND kind='on_hook'", [p.id]);
+  await q("UPDATE providers SET docs_status='pending' WHERE id=$1", [p.id]);
   const ops = await demoAgent("admin_role='operations'");
   const v = await ops.get("/api/admin/verification").expect(200);
   const row = v.body.docs.find((d: any) => d.id === p.id);
-  assert.deepEqual(row.required_insurance, ["general_liability", "on_hook"]);
+  assert.deepEqual(row.required_policies, ["general_liability", "on_hook"]);
   const no = await ops.post(`/api/admin/providers/${p.id}/docs`).set(H).send({ decision: "approve" }).expect(400);
   assert.match(no.body.error, /on hook/);
-  await q("UPDATE providers SET on_hook_file=insurance_file WHERE id=$1", [p.id]);
+  await q("INSERT INTO provider_policies(provider_id,kind,file_id,expires_at) SELECT id,'on_hook',insurance_file,current_date+200 FROM providers WHERE id=$1", [p.id]);
   await ops.post(`/api/admin/providers/${p.id}/docs`).set(H).send({ decision: "approve" }).expect(200);
 });
 
@@ -108,63 +109,12 @@ test("fleet fields: unit number and own truck only; receipt shows the unit and f
   assert.equal(row.customer_truck_id, mine.body.id);
 });
 
-test("pay link: dispatcher sees a masked quote and pays without an account; link is single-use", async () => {
-  const p = await towProvider();
-  const c = await customer("Driver Dan");
-  const job = await quotedJob(c, p, { address: "I-20 WB exit 470, Pilot fuel island", unitNumber: "88" });
-  const other = await customer("Not The Driver");
-  await other.post(`/api/customer/requests/${job.id}/quotes/${job.quoteId}/pay-link`).set(H).send({ payerName: "Maria" }).expect(404);
-  const link = await c.post(`/api/customer/requests/${job.id}/quotes/${job.quoteId}/pay-link`).set(H).send({ payerName: "Maria (dispatch)", payerContact: "dispatch@fleet.example" }).expect(201);
-  const token = tokenOf(link.body.url);
-  assert.ok(token.length >= 40);
-  const stored = await one("SELECT token_hash FROM pay_links WHERE request_id=$1", [job.id]);
-  assert.notEqual(stored.token_hash, token, "only a hash is stored");
-  const anon = request(app);
-  const view = await anon.get(`/api/public/pay/${token}`).expect(200);
-  assert.equal(view.body.state, "open");
-  assert.equal(view.body.total_cents, job.total);
-  assert.equal(view.body.unit_number, "88");
-  const raw = JSON.stringify(view.body);
-  assert.ok(!raw.includes("Pilot fuel") && !/\+1\d{10}/.test(raw) && !("lat" in view.body), "no address, phone or location");
-  await anon.post(`/api/public/pay/${token}/pay`).set(H).send({ expectedTotalCents: job.total + 1, payerName: "Maria" }).expect(409);
-  await anon.post(`/api/public/pay/${token}/pay`).set(H).send({ expectedTotalCents: job.total, payerName: "Maria" }).expect(200);
-  const pay = await one("SELECT payer_name, pay_link_id FROM payments WHERE request_id=$1", [job.id]);
-  assert.equal(pay.payer_name, "Maria");
-  assert.ok(pay.pay_link_id);
-  await anon.post(`/api/public/pay/${token}/pay`).set(H).send({ expectedTotalCents: job.total, payerName: "Maria" }).expect(409);
-  assert.equal((await anon.get(`/api/public/pay/${token}`).expect(200)).body.state, "paid");
-  await anon.get("/api/public/pay/not-a-real-token-but-long-enough-to-pass-the-regex-check1").expect(404);
-  // The saved dispatcher fills the form next time.
-  const saved = await c.get("/api/customer/pay-link-contact").expect(200);
-  assert.equal(saved.body.name, "Maria (dispatch)");
-});
-
-test("pay link dies when the quote is replaced, when a newer link is sent, and after 48 hours", async () => {
-  const p = await towProvider();
-  const c = await customer("Driver Eve");
-  const job = await quotedJob(c, p);
-  const l1 = tokenOf((await c.post(`/api/customer/requests/${job.id}/quotes/${job.quoteId}/pay-link`).set(H).send({ payerName: "Office" }).expect(201)).body.url);
-  const l2 = tokenOf((await c.post(`/api/customer/requests/${job.id}/quotes/${job.quoteId}/pay-link`).set(H).send({ payerName: "Office" }).expect(201)).body.url);
-  assert.equal((await request(app).get(`/api/public/pay/${l1}`).expect(200)).body.state, "revoked");
-  await request(app).post(`/api/public/pay/${l1}/pay`).set(H).send({ expectedTotalCents: job.total, payerName: "Office" }).expect(410);
-  // New quote from the provider -> the old link no longer works.
-  await p.agent.post(`/api/provider/jobs/${job.id}/quote`).set(H).send({ amountCents: 47000 }).expect(201);
-  assert.equal((await request(app).get(`/api/public/pay/${l2}`).expect(200)).body.state, "replaced");
-  const nq = await one("SELECT id, total_cents FROM quotes WHERE request_id=$1 AND status='sent'", [job.id]);
-  const l3 = tokenOf((await c.post(`/api/customer/requests/${job.id}/quotes/${nq.id}/pay-link`).set(H).send({ payerName: "Office" }).expect(201)).body.url);
-  await q("UPDATE pay_links SET expires_at = now() - interval '1 minute' WHERE request_id=$1 AND status='active'", [job.id]);
-  const exp = await request(app).post(`/api/public/pay/${l3}/pay`).set(H).send({ expectedTotalCents: nq.total_cents, payerName: "Office" }).expect(410);
-  assert.equal(exp.body.code, "link_expired");
-  // The driver can still pay in the app; that closes out any link.
-  await c.post(`/api/customer/requests/${job.id}/quotes/${nq.id}/pay`).set(H).send({ expectedTotalCents: nq.total_cents }).expect(200);
-});
-
 test("pilot switch off: paid plan rules come back", async () => {
-  await setSetting("pilot_free_plans", false);
+  await setSetting("subscriptions_enabled", true);
   try {
     const p = await towProvider();
     const c = await customer();
     const r = await c.post("/api/customer/requests").set(H).send(tow).expect(201);
     assert.ok(!(await one("SELECT 1 FROM request_offers WHERE request_id=$1 AND provider_id=$2", [r.body.id, p.id])), "expired subscription is not alerted");
-  } finally { await setSetting("pilot_free_plans", true); }
+  } finally { await setSetting("subscriptions_enabled", false); }
 });

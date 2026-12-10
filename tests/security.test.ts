@@ -43,7 +43,12 @@ async function signupCustomer(name = "Test Driver") {
 /** Two approved providers that both offer towing, placed at the same spot. */
 async function twoTowProviders() {
   const ps = await q("SELECT p.id FROM providers p JOIN users u ON u.provider_id=p.id AND u.is_demo AND u.provider_role='owner' WHERE p.status='approved' ORDER BY p.id LIMIT 2");
-  for (const p of ps) await q("UPDATE providers SET categories=ARRAY['towing'], lat=33.0, lng=-97.0, radius_miles=50, tier='premium', subscription='active' WHERE id=$1", [p.id]);
+  for (const p of ps) {
+    await q("UPDATE providers SET categories=ARRAY['towing'], lat=33.0, lng=-97.0, radius_miles=50, tier='premium', subscription='active' WHERE id=$1", [p.id]);
+    // Towing needs On-hook insurance on file before staff can approve documents (Batch 1 rule on main's policies table).
+    await q(`INSERT INTO provider_policies(provider_id,kind,file_id,expires_at) SELECT id,'on_hook',insurance_file,current_date+200 FROM providers WHERE id=$1 AND insurance_file IS NOT NULL
+        ON CONFLICT DO NOTHING`, [p.id]);
+  }
   return Promise.all(ps.map((p) => demoAgent("provider_id=$1 AND provider_role='owner'", [p.id]).then((agent) => ({ id: p.id as number, agent }))));
 }
 const towRequest = { mode: "quick", service: "towing", truckType: "Semi / Class 8", description: "Need a heavy tow now", urgency: "urgent", lat: 33.01, lng: -97.01 };
@@ -387,7 +392,8 @@ test("F1: admin switches turn payments, discounts and markup off and on (finance
   await finance.put("/api/admin/settings").set(H).send({ new_account_max_active: 3 }).expect(403); // safety limits: owner or operations
   await finance.put("/api/admin/settings").set(H).send({ markup_enabled: false, payments_enabled: false }).expect(200);
   const cfg = await request(app).get("/api/config").expect(200);
-  assert.deepEqual(cfg.body.features, { payments: false, discounts: true, markup: false, tripFee: 0, priceJumpPercent: 25, requestHelp: true, pilotFreePlans: true });
+  assert.deepEqual(cfg.body.features, { payments: false, discounts: true, markup: false, tripFee: 0, priceJumpPercent: 25,
+    subscriptions: false, extraServices: false, smsAlerts: true, requestHelp: true, pilotFreePlans: true });
   const [p1] = await twoTowProviders();
   const c = await signupCustomer("Switch Tester");
   const r = await c.post("/api/customer/requests").set(H).send(towRequest).expect(201);

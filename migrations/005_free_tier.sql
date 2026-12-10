@@ -2,9 +2,10 @@
 -- Fair Price check, Safe Spot guide) and we measure demand before "Request help" is switched on in a metro.
 
 -- D4: profile data, collected only with consent.
-ALTER TABLE users ADD COLUMN zip text NOT NULL DEFAULT '';
-ALTER TABLE users ADD COLUMN language text NOT NULL DEFAULT 'en' CHECK (language IN ('en','es'));
-ALTER TABLE users ADD COLUMN fleet_size integer CHECK (fleet_size IS NULL OR fleet_size BETWEEN 1 AND 10000);
+-- locale and fleet_size are shared with 005_handoff (main), so both files use IF NOT EXISTS.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS zip text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locale text NOT NULL DEFAULT 'en' CHECK (locale IN ('en','es'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS fleet_size integer CHECK (fleet_size IS NULL OR fleet_size BETWEEN 1 AND 100000);
 ALTER TABLE users ADD COLUMN repair_spend text NOT NULL DEFAULT '' CHECK (repair_spend IN ('','under_1k','1k_5k','5k_20k','over_20k'));
 ALTER TABLE users ADD COLUMN data_consent_at timestamptz;
 

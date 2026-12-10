@@ -1,6 +1,6 @@
 # HeyBigTruck
 
-A mobile-first web app (installable on phones) that connects **truck owners and fleets** with **truck service providers**: repair, towing, tires, parts, rental and financing. It works like Grab for job alerts, and like a hotel-booking app for search, profiles and reviews.
+A mobile-first web app (installable on phones) that connects **truck owners and fleets** with **truck service providers**. The pilot covers **repair, tires and towing**; parts, rental and financing are built but switched off (Admin → Settings) until Phase 2. It works like Grab for job alerts, and like a hotel-booking app for search, profiles and reviews.
 
 Three sides, one sign-in. The account type decides which app opens.
 
@@ -14,10 +14,10 @@ Three sides, one sign-in. The account type decides which app opens.
 
 1. A customer posts a request. **Quick request** alerts every matching nearby provider; the first to accept gets the job. **Request this provider** goes to one provider and can be turned into a quick request if they don't accept in time.
 2. Urgent (roadside) requests give providers **10 minutes** to accept; planned requests give **24 hours**. Unaccepted requests expire automatically.
-3. Plan tier sets who hears first: Premium at once, Pro after a short delay, Basic after that (delays are editable in Admin → Plans & pricing).
+3. Every matching provider is alerted at the same moment. A paid plan never buys an earlier alert or a higher place in search.
 4. Before accepting, providers see the job, the distance and a rough area only. **The customer's phone and exact location unlock only for the provider who accepts.**
-5. The provider updates the status (on the way, in progress, done), can call the customer, chat, get directions, and report a fake request. Admin can block the phone number. Money disputes follow the dispute & refund policy at `/policy/disputes`.
-6. The provider sends a **quote** in the app. The customer sees the **all-in total first**, then the provider's price, the HeyBigTruck platform service fee and any discount, and **approves and pays in the app**. A job can only be marked done after it is paid in the app.
+5. The provider updates the status (on the way, in progress, done), can call the customer, chat, get directions, and report a fake request; admin can block the phone number. Money problems on paid jobs follow the **Dispute & Refund Policy** (`/policy/disputes`).
+6. The provider sends a **quote** in the app. The customer sees the **all-in total first**, then the provider's price, the HeyBigTruck platform service fee and any discount, and **approves and pays with Protected Payment** (card, Apple Pay, Google Pay, bank/ACH, fleet money code, or split), or taps **Send to dispatcher** so the fleet pays from a one-time link. A job can only be marked done after it is paid. (Never call it "escrow".)
 7. After a job is done, the customer can leave one review (speed, price, quality, communication).
 
 ### Discounts and platform fee (admin only)
@@ -116,3 +116,21 @@ From the 50-scenario stress test. Every signal lands in **Admin > Risk** with po
 - **D1 password screen:** set the `DEMO_PASSWORD` secret. Every page and API call is locked until the password is typed once per device (cookie lasts 90 days; changing the password locks everyone out again). A published demo (`NODE_ENV=production` with `DEMO_MODE=true`) refuses to start without it, because the demo picker includes the Owner admin.
 - **D2 publish:** Replit Deploy uses the `[deployment]` block in `.replit` (`npm ci && npm run build`, then `npm start`).
 - **D3 install:** Android/desktop Chrome show an "Install" button; iPhone shows "Share, then Add to Home Screen". PNG icons are in `client/public`.
+
+## Build & Strategy Handoff (approved 2026-12-09)
+
+| # | What | Where |
+|---|---|---|
+| D1 | Pilot pricing: providers pay **$0/month**; HeyBigTruck earns the platform service fee (Markup & fees). Switch `subscriptions_enabled` (Finance/Owner) brings Basic/Pro/Premium back. | `settings.ts`, `PlanBilling` |
+| D2 | **Dispute & Refund Policy** replaces "no refunds". Customer opens a dispute within 7 days of paying; payout held; provider answers once; Finance/Operations decide full, partial or no refund. | `POST /customer/requests/:id/dispute`, Admin → Disputes, `/policy/disputes` |
+| D3 | Pilot scope **Repair, Tires, Towing**. Parts/rental/financing hidden by `extra_services_enabled` (nothing deleted). | `PILOT_SERVICE_IDS`, search, request, sign-up |
+| H10 | **Send to dispatcher**: one-time pay link (`/pay/:token`, 32 random bytes, only the hash stored, 24 h, single use, dies when the quote changes or a new link is sent). No account; no driver phone or exact location shown. | `server/routes/paylink.ts`, `PayPage` |
+| H11 | "Protected Payment" wording everywhere money is mentioned. | `PaidInAppNote`, receipts |
+| H12 | VIN (checked, 17 chars) and Unit # on requests; fleet size and dispatcher contact on the customer account. | `requests.vin/unit_number`, Account |
+| H13 | Receipts with VIN and Unit #: CSV per job, CSV of all jobs, print / save as PDF. CSV cells starting with = + - @ are neutralised. | `receipt.csv`, `receipts.csv` |
+| H14 | Insurance by type (General Liability, Garagekeepers, On-Hook) with expiry dates; required set depends on services; earliest expiry drives the hourly expiry job. | `provider_policies`, `requiredPolicies()` |
+| H15 | Pay methods: card, Apple Pay, Google Pay, ACH (prompted above $1,000). **Simulated in demo. Stripe Connect is not wired yet** (needs Kris's Stripe account). | `server/lib/payments.ts`, `PayPanel` |
+| H16 | Fleet money codes (Comdata, EFS, WEX) and split payment. Always "waiting for check"; only Owner/Finance see the full code; it's wiped after the decision; rejected codes reopen the quote. | Admin → Payments |
+| H17 | Urgent-request texts to provider owners/dispatchers who accepted the exact TCPA wording; every text logged (Admin → Texts sent). Live needs Twilio + A2P 10DLC. | `server/lib/sms.ts` |
+| H18 | Spanish for customer screens, pay page, sign-in and navigation (toggle on sign-in and Account). Provider/admin stay English. Native-speaker check needed. | `client/src/i18n.ts` |
+| H19 | Replaced (C2, Kris 2026-12-10): no FMCSA key or login. Staff open the public FMCSA SAFER snapshot from the verification queue ("Check on FMCSA SAFER ↗") and check it by hand. | `client/src/pages/admin/Trust.tsx` |

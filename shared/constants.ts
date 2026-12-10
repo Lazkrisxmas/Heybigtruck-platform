@@ -8,11 +8,15 @@ export const SERVICES = [
 ] as const;
 export type ServiceId = (typeof SERVICES)[number]["id"];
 export const SERVICE_IDS = SERVICES.map((s) => s.id) as [ServiceId, ...ServiceId[]];
-/** Batch 1 (approved 2026-12-10): day one is Repair, Towing and Tires only. Parts, Rental and Financing stay in the
- *  database for later but are hidden from customers and providers, and new requests for them are refused. */
-export const LIVE_SERVICE_IDS = ["repair", "towing", "tires"] as const satisfies readonly ServiceId[];
-export const LIVE_SERVICES = SERVICES.filter((s) => (LIVE_SERVICE_IDS as readonly string[]).includes(s.id));
-export const isLiveService = (id: string) => (LIVE_SERVICE_IDS as readonly string[]).includes(id);
+/** D3 (handoff, approved 2026-12-09): the pilot offers Repair, Tires and Towing only. Parts, rental and financing are hidden
+ *  behind the admin switch "extra_services_enabled" so they can return in Phase 2 without a rebuild. */
+export const PILOT_SERVICE_IDS: ServiceId[] = ["repair", "tires", "towing"];
+export const activeServices = (extra: boolean) => SERVICES.filter((s) => extra || PILOT_SERVICE_IDS.includes(s.id));
+export const PILOT_BUSINESS_TYPES = ["Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop"] as const;
+/** PR 2 names for the same pilot list (kept so the free-tier screens keep working). Extra services follow the admin switch. */
+export const LIVE_SERVICE_IDS = PILOT_SERVICE_IDS;
+export const LIVE_SERVICES = SERVICES.filter((s) => PILOT_SERVICE_IDS.includes(s.id));
+export const isLiveService = (id: string, extra = false) => extra || (PILOT_SERVICE_IDS as string[]).includes(id);
 
 export const TRUCK_TYPES = [
   "Semi / Class 8", "Box truck", "Dump truck", "Reefer", "Flatbed", "Tanker", "Pickup / Class 3-5", "Bus / Coach", "Other",
@@ -23,22 +27,8 @@ export const BRANDS = ["Freightliner", "Peterbilt", "Kenworth", "Volvo", "Intern
 export const BUSINESS_TYPES = [
   "Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop", "Parts supplier", "Rental yard", "Dealer", "Lender / financing",
 ] as const;
-/** Business types offered at sign-up during the pilot (the others stay valid for existing records). */
-export const LIVE_BUSINESS_TYPES = ["Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop", "Dealer"] as const;
-
-/** Insurance each provider needs, by the services they offer. General liability is always required. */
-export const INSURANCE_TYPES = {
-  general_liability: { label: "General liability", why: "Required for every provider." },
-  garagekeepers: { label: "Garagekeepers", why: "Covers a customer's truck while it's in your care. Required for Repair and Tires." },
-  on_hook: { label: "On-hook (cargo / towing)", why: "Covers the truck while it's on your tow. Required for Towing." },
-} as const;
-export type InsuranceType = keyof typeof INSURANCE_TYPES;
-export function requiredInsurance(categories: readonly string[]): InsuranceType[] {
-  const out: InsuranceType[] = ["general_liability"];
-  if (categories.some((c) => c === "repair" || c === "tires")) out.push("garagekeepers");
-  if (categories.includes("towing")) out.push("on_hook");
-  return out;
-}
+/** Business types offered at sign-up during the pilot (same list as PILOT_BUSINESS_TYPES). */
+export const LIVE_BUSINESS_TYPES = ["Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop"] as const;
 
 /** Time a provider has to accept, by urgency. */
 export const ACCEPT_WINDOW_SEC = { urgent: 10 * 60, planned: 24 * 60 * 60 } as const;
@@ -51,7 +41,12 @@ export const REQUEST_STATUS_LABEL: Record<string, string> = {
   done: "Done",
   quote_sent: "Quote sent",
   quote_declined: "Quote declined",
-  paid: "Paid in the app",
+  paid: "Paid (Protected Payment)",
+  awaiting_dispatcher: "Awaiting dispatcher payment",
+  payment_pending: "Payment waiting for check",
+  payment_rejected: "Payment code rejected",
+  disputed: "Dispute opened",
+  dispute_decided: "Dispute decided",
   prep: "Parts and tools listed",
   arrival_check: "Arrival check",
   cancelled: "Cancelled",
@@ -176,3 +171,34 @@ export const COVERAGE: [number, string, CoverageStatus, string, string][] = [
   [49, "Offline desync", "covered", "Server owns every status change.", ""],
   [50, "Stolen parts / INFORM Act", "later", "Applies when parts sellers launch.", ""],
 ];
+
+/* ---------- H15/H16 payment methods (Protected Payment). Never call this "escrow". ---------- */
+export const PAY_METHODS = [
+  { id: "card", label: "Card" }, { id: "apple_pay", label: "Apple Pay" }, { id: "google_pay", label: "Google Pay" },
+  { id: "ach", label: "Bank (ACH)" }, { id: "money_code", label: "Fleet money code" }, { id: "split", label: "Split" },
+] as const;
+export type PayMethod = (typeof PAY_METHODS)[number]["id"];
+export const PAY_METHOD_IDS = PAY_METHODS.map((m) => m.id) as [PayMethod, ...PayMethod[]];
+export const MONEY_CODE_ISSUERS = ["Comdata", "EFS", "WEX"] as const;
+/** Above this total the pay screen suggests bank transfer (ACH), which costs the fleet less than a card. */
+export const ACH_PROMPT_CENTS = 100000;
+
+/* ---------- D2 Dispute & Refund Policy ---------- */
+export const DISPUTE_WINDOW_DAYS = 7;
+export const DISPUTE_REASONS = ["Work not done", "Charged more than the approved quote", "Provider didn't show up", "Same problem came back within 7 days", "Charged twice", "Other"] as const;
+
+/* ---------- H14 insurance by type ---------- */
+export const POLICY_KINDS = [
+  { id: "general_liability", label: "General Liability", needed: "Every business" },
+  { id: "garagekeepers", label: "Garagekeepers", needed: "Shops that keep customer trucks (Repair, Tires)" },
+  { id: "on_hook", label: "On-Hook (cargo on tow)", needed: "Towing" },
+] as const;
+export type PolicyKind = (typeof POLICY_KINDS)[number]["id"];
+/** Which policies a business needs, by the services it offers. */
+export function requiredPolicies(categories: string[]): PolicyKind[] {
+  const out: PolicyKind[] = ["general_liability"];
+  if (categories.some((c) => c === "repair" || c === "tires")) out.push("garagekeepers");
+  if (categories.includes("towing")) out.push("on_hook");
+  return out;
+}
+export const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;

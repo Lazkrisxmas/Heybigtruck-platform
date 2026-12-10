@@ -7,7 +7,8 @@ import { audit, normalizePhone, requireKind, requireProviderRole } from "../lib/
 import { approx } from "../lib/access.ts";
 import { notifyTaken } from "../lib/dispatch.ts";
 import { toAdmins, toUser } from "../lib/realtime.ts";
-import { BRANDS, BUSINESS_TYPES, requiredInsurance, SERVICE_IDS } from "../../shared/constants.ts";
+import { BRANDS, BUSINESS_TYPES, SERVICE_IDS, PILOT_SERVICE_IDS, POLICY_KINDS, requiredPolicies } from "../../shared/constants.ts";
+const POLICY_KIND_IDS = POLICY_KINDS.map((k) => k.id) as [typeof POLICY_KINDS[number]["id"], ...typeof POLICY_KINDS[number]["id"][]];
 import { miles } from "../lib/geo.ts";
 import { etaMinutes } from "../lib/verify.ts";
 import { trustFor } from "../lib/trust.ts";
@@ -30,7 +31,8 @@ providerRouter.get("/business", h(async (req, res) => {
   const discounts = await q(`SELECT id, kind, percent, amount_cents, services, label, starts_at, ends_at, active FROM discounts
       WHERE scope='provider' AND provider_id=$1 ORDER BY active DESC, created_at DESC`, [pid(req)]);
   const trust = (await trustFor([pid(req)])).get(pid(req)) ?? null;
-  res.json({ ...p, discounts: discounts.map((d) => ({ ...d, display: discountLabel(d) })), trust });
+  const policies = await q("SELECT kind, file_id, expires_at::text AS expires_at FROM provider_policies WHERE provider_id=$1", [pid(req)]);
+  res.json({ ...p, discounts: discounts.map((d) => ({ ...d, display: discountLabel(d) })), trust, policies, required_policies: requiredPolicies(p.categories) });
 }));
 
 const profileSchema = z.object({
@@ -51,48 +53,64 @@ const profileSchema = z.object({
   insuranceFile: z.number().int().positive().nullable().optional(),
   usdot: z.string().trim().regex(/^\d{0,8}$/, "USDOT number is digits only").default(""),
   insuranceExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  // Batch 1: insurance by type. insuranceFile above is General liability (every provider).
-  garagekeepersFile: z.number().int().positive().nullable().optional(),
-  garagekeepersExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  onHookFile: z.number().int().positive().nullable().optional(),
-  onHookExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  // H14: insurance by type, each with its own expiry.
+  policies: z.array(z.object({ kind: z.enum(POLICY_KIND_IDS), fileId: z.number().int().positive().nullable(),
+    expiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() })).max(3).optional(),
 });
 
 providerRouter.put("/business", requireProviderRole("owner"), h(async (req, res) => {
   const b = parse(profileSchema, req.body);
   const plan = await one("SELECT pl.* FROM providers p JOIN plans pl ON pl.tier=p.tier WHERE p.id=$1", [pid(req)]);
-  // Batch 1: during the pilot every provider is on the free plan, with no cap on services or area.
-  const pilot = (await getSettings()).pilot_free_plans;
+  // D1 pilot: with subscriptions off every provider is on the free plan, with no cap on services or area.
+  const pilot = !(await getSettings()).subscriptions_enabled;
   const radiusCap = pilot ? 500 : plan.radius_miles;
+  // D3 pilot: no new Parts / Rental / Financing listings while the switch is off (existing ones can stay).
+  if (!(await getSettings()).extra_services_enabled) {
+    const had = (await one("SELECT categories FROM providers WHERE id=$1", [pid(req)]))?.categories ?? [];
+    if (b.categories.some((c) => !PILOT_SERVICE_IDS.includes(c) && !had.includes(c))) throw bad("HeyBigTruck covers Repair, Tires and Towing right now.");
+  }
+  if (b.policies) {
+    for (const pol of b.policies) if (pol.expiresAt && new Date(pol.expiresAt) < new Date()) throw bad("One of those insurance policies has already expired. Upload your current policy.");
+    const gl = b.policies.find((x) => x.kind === "general_liability");
+    if (gl?.fileId) b.insuranceFile = gl.fileId;
+    const dates = b.policies.map((x) => x.expiresAt).filter(Boolean).sort() as string[];
+    if (dates.length) b.insuranceExpiresAt = dates[0]; // the earliest expiry decides when documents lapse (hourly job)
+  }
   if (!pilot && b.categories.length > plan.max_categories) throw bad(`Your ${plan.name} plan covers ${plan.max_categories} categor${plan.max_categories === 1 ? "y" : "ies"}. Upgrade to add more.`);
-  const files = [...b.photos, b.licenseFile, b.insuranceFile, b.garagekeepersFile, b.onHookFile].filter((x): x is number => !!x);
+  const files = [...b.photos, b.licenseFile, b.insuranceFile, ...(b.policies ?? []).map((x) => x.fileId)].filter((x): x is number => !!x);
   if (files.length) {
     const own = await one<{ n: number }>("SELECT count(DISTINCT id)::int n FROM files WHERE id = ANY($1) AND owner_id IN (SELECT id FROM users WHERE provider_id=$2)", [files, pid(req)]);
     if (own?.n !== new Set(files).size) throw forbidden("You can only attach your own files.");
   }
   await q("UPDATE files SET public=true WHERE id = ANY($1)", [b.photos]);
   // F5: new or changed documents go back to "pending" until HeyBigTruck checks them.
-  const cur = await one(`SELECT license_file, insurance_file, usdot, insurance_expires_at::text AS ins, garagekeepers_file, garagekeepers_expires_at::text AS gk_exp,
-      on_hook_file, on_hook_expires_at::text AS oh_exp FROM providers WHERE id=$1`, [pid(req)]);
-  const docsChanged = (b.licenseFile && b.licenseFile !== cur.license_file) || (b.insuranceFile && b.insuranceFile !== cur.insurance_file)
-    || (b.garagekeepersFile && b.garagekeepersFile !== cur.garagekeepers_file) || (b.onHookFile && b.onHookFile !== cur.on_hook_file)
-    || b.usdot !== cur.usdot || (b.insuranceExpiresAt ?? null) !== (cur.ins ?? null)
-    || (b.garagekeepersExpiresAt ?? cur.gk_exp ?? null) !== (cur.gk_exp ?? null) || (b.onHookExpiresAt ?? cur.oh_exp ?? null) !== (cur.oh_exp ?? null);
-  for (const d of [b.insuranceExpiresAt, b.garagekeepersExpiresAt, b.onHookExpiresAt])
-    if (d && new Date(d) < new Date()) throw bad("That insurance has already expired. Upload your current policy.");
-  // Docs go to review only when the licence and every insurance this business needs (by its services) are on file.
-  const need = requiredInsurance(b.categories);
-  const has = { general_liability: b.insuranceFile ?? cur.insurance_file, garagekeepers: b.garagekeepersFile ?? cur.garagekeepers_file, on_hook: b.onHookFile ?? cur.on_hook_file };
-  const docsComplete = !!(b.licenseFile ?? cur.license_file) && need.every((k) => !!has[k]);
+  const cur = await one("SELECT license_file, insurance_file, usdot, insurance_expires_at::text AS ins FROM providers WHERE id=$1", [pid(req)]);
+  let policiesChanged = false;
+  if (b.policies) {
+    const old = await q("SELECT kind, file_id, expires_at::text AS e FROM provider_policies WHERE provider_id=$1", [pid(req)]);
+    for (const pol of b.policies) {
+      const o = old.find((x) => x.kind === pol.kind);
+      if ((o?.file_id ?? null) !== pol.fileId || (o?.e ?? null) !== pol.expiresAt) policiesChanged = true;
+      await q(`INSERT INTO provider_policies(provider_id,kind,file_id,expires_at) VALUES ($1,$2,$3,$4)
+          ON CONFLICT (provider_id,kind) DO UPDATE SET file_id=$3, expires_at=$4`, [pid(req), pol.kind, pol.fileId, pol.expiresAt]);
+    }
+  }
+  const docsChanged = policiesChanged || (b.licenseFile && b.licenseFile !== cur.license_file) || (b.insuranceFile && b.insuranceFile !== cur.insurance_file)
+    || b.usdot !== cur.usdot || (b.insuranceExpiresAt ?? null) !== (cur.ins ?? null);
+  if (b.insuranceExpiresAt && new Date(b.insuranceExpiresAt) < new Date()) throw bad("That insurance has already expired. Upload your current policy.");
+  // Batch 1: docs go to review only when the licence and every insurance this business needs (by its services) are on file.
+  const need = requiredPolicies(b.categories);
+  const haveRows = await q<{ kind: string }>("SELECT kind FROM provider_policies WHERE provider_id=$1 AND file_id IS NOT NULL", [pid(req)]);
+  const has: Record<string, boolean> = Object.fromEntries(haveRows.map((x) => [x.kind, true]));
+  if (b.insuranceFile ?? cur.insurance_file) has.general_liability = true;
+  const docsComplete = !!(b.licenseFile ?? cur.license_file) && need.every((k) => has[k]);
   await q(`UPDATE providers SET name=$1,business_type=$2,categories=$3,about=$4,city=$5,state=$6,lat=$7,lng=$8,radius_miles=$9,open_24_7=$10,hours=$11,
       mobile_service=$12,brands=$13,years_in_business=$14,rate_guide=$15,photos=$16,
       license_file=COALESCE($17,license_file), insurance_file=COALESCE($18,insurance_file), usdot=$20, insurance_expires_at=$21,
-      garagekeepers_file=COALESCE($23,garagekeepers_file), garagekeepers_expires_at=COALESCE($24::date,garagekeepers_expires_at),
-      on_hook_file=COALESCE($25,on_hook_file), on_hook_expires_at=COALESCE($26::date,on_hook_expires_at),
-      docs_status = CASE WHEN $22 AND $27 THEN 'pending' ELSE docs_status END WHERE id=$19`,
+      docs_status = CASE WHEN $22 AND $23 THEN 'pending' ELSE docs_status END WHERE id=$19`,
     [b.name, b.businessType, b.categories, b.about, b.city, b.state, b.lat, b.lng, Math.min(b.radiusMiles, radiusCap), b.open247, b.hours,
      b.mobileService, b.brands, b.yearsInBusiness, b.rateGuide, b.photos.map((id) => `/api/files/${id}`), b.licenseFile ?? null, b.insuranceFile ?? null, pid(req),
-     b.usdot, b.insuranceExpiresAt ?? null, !!docsChanged, b.garagekeepersFile ?? null, b.garagekeepersExpiresAt ?? null, b.onHookFile ?? null, b.onHookExpiresAt ?? null, docsComplete]);
+     b.usdot, b.insuranceExpiresAt ?? null, !!docsChanged, docsComplete]);
   if (docsChanged) toAdmins("verification", { providerId: pid(req) });
   // S5: the same USDOT number on two businesses sends both to review; neither takes new jobs until HeyBigTruck clears it.
   if (b.usdot && b.usdot !== cur.usdot) {
@@ -184,9 +202,12 @@ providerRouter.get("/jobs/:id", h(async (req, res) => {
   const review = await one("SELECT speed, price, quality, communication, truck_condition, honesty, body, created_at FROM reviews WHERE request_id=$1 AND NOT hidden", [id]);
   const report = await one("SELECT status, reason FROM reports WHERE request_id=$1 AND provider_id=$2", [id, pid(req)]);
   const quote = await one("SELECT * FROM quotes WHERE request_id=$1 AND provider_id=$2 ORDER BY created_at DESC LIMIT 1", [id, pid(req)]);
-  const payment = await one("SELECT total_cents, provider_payout_cents, discount_cents, simulated, status, created_at FROM payments WHERE request_id=$1 AND provider_id=$2", [id, pid(req)]);
+  const payment = await one(`SELECT total_cents, provider_payout_cents, discount_cents, simulated, status, created_at, card_brand, payer, payer_name, payout_hold, refunded_cents
+      FROM payments WHERE request_id=$1 AND provider_id=$2`, [id, pid(req)]);
+  const dispute = await one("SELECT reason, details, status, refund_cents, decision_note, provider_response, created_at, decided_at FROM disputes WHERE request_id=$1", [id]);
+  const payLink = await one("SELECT sent_to_name, created_at FROM pay_links WHERE request_id=$1 AND paid_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1", [id]);
   const discounts = (await discountsFor(pid(req), r.customer_id, r.service)).map((d) => ({ scope: d.scope, label: discountLabel(d) }));
-  res.json({ ...r, events, review, report, quote, payment, discounts });
+  res.json({ ...r, events, review, report, quote, payment, discounts, dispute, pay_link: payLink });
 }));
 
 const quoteBody = z.object({ amountCents: z.number().int().min(100, "Quote must be at least $1").max(10_000_000), note: z.string().trim().max(500).default("") });
@@ -359,13 +380,36 @@ async function linkCheck(requestId: number, customerId: number, providerId: numb
   else if (hit?.ip) await addFlag("shared_ip", { requestId, providerId, detail: "Customer and provider signed in from the same connection" });
 }
 
+/** D2: the provider gives their side of a dispute once, before HeyBigTruck decides. */
+providerRouter.post("/jobs/:id/dispute-response", requireProviderRole("owner", "dispatcher"), h(async (req, res) => {
+  const id = parse(z.coerce.number().int().positive(), req.params.id);
+  const b = parse(z.object({ response: z.string().trim().min(10, "Give your side in a sentence or more").max(1500) }), req.body);
+  const d = await one(`UPDATE disputes d SET provider_response=$3 FROM requests r WHERE d.request_id=$1 AND r.id=d.request_id AND r.accepted_provider_id=$2
+      AND d.status='open' AND d.provider_response='' RETURNING d.id`, [id, pid(req), b.response]);
+  if (!d) throw conflict("There's no open dispute waiting for your answer.");
+  await audit(req.user!.id, "dispute.provider_response", "request:" + id);
+  toAdmins("dispute", { requestId: id });
+  res.json({ ok: true });
+}));
+
+/** H17 TCPA consent for automated urgent-request texts. Recorded with time and the exact words shown. */
+export const SMS_CONSENT_TEXT = "I agree that HeyBigTruck may send automated text messages about urgent job requests to my phone number. Message frequency varies. Message and data rates may apply. Reply STOP to stop, HELP for help. Consent is not a condition of using HeyBigTruck.";
+providerRouter.post("/sms-consent", h(async (req, res) => {
+  const b = parse(z.object({ on: z.boolean(), agreedText: z.string().optional() }), req.body);
+  if (b.on && b.agreedText !== SMS_CONSENT_TEXT) throw bad("Please read and agree to the text-message terms.");
+  if (b.on && !req.user!.phone) throw bad("Add a mobile number to your account first.");
+  await q("UPDATE users SET sms_alerts_consent_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id=$1", [req.user!.id, b.on]);
+  await audit(req.user!.id, b.on ? "sms.consent_given" : "sms.consent_withdrawn", "user:" + req.user!.id, b.on ? { text: SMS_CONSENT_TEXT, phone: req.user!.phone } : {});
+  res.json({ ok: true });
+}));
+
 /* ----- Plan & billing (free during the pilot; Stripe test mode is connected later — no real charges) ----- */
 providerRouter.get("/plans", h(async (_req, res) => res.json(await q("SELECT * FROM plans ORDER BY sort"))));
 
 providerRouter.post("/plan", requireProviderRole("owner"), h(async (req, res) => {
   const { tier } = parse(z.object({ tier: z.enum(["basic", "pro", "premium"]) }), req.body);
-  // Batch 1: no paid plans during the pilot.
-  if ((await getSettings()).pilot_free_plans) throw new HttpError(409, "Plans are free during the pilot. Paid plans aren't available yet.", "pilot_free");
+  // D1 pilot: no subscription, so providers can't buy a level; HeyBigTruck staff set it.
+  if (!(await getSettings()).subscriptions_enabled) throw new HttpError(409, "Plans are free during the pilot. Paid plans aren't available yet.", "pilot_free");
   const p = await one("SELECT tier, categories FROM providers WHERE id=$1", [pid(req)]);
   const plan = await one("SELECT * FROM plans WHERE tier=$1", [tier]);
   const cats = p.categories.slice(0, plan.max_categories);
