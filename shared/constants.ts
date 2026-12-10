@@ -8,6 +8,11 @@ export const SERVICES = [
 ] as const;
 export type ServiceId = (typeof SERVICES)[number]["id"];
 export const SERVICE_IDS = SERVICES.map((s) => s.id) as [ServiceId, ...ServiceId[]];
+/** Batch 1 (approved 2026-12-10): day one is Repair, Towing and Tires only. Parts, Rental and Financing stay in the
+ *  database for later but are hidden from customers and providers, and new requests for them are refused. */
+export const LIVE_SERVICE_IDS = ["repair", "towing", "tires"] as const satisfies readonly ServiceId[];
+export const LIVE_SERVICES = SERVICES.filter((s) => (LIVE_SERVICE_IDS as readonly string[]).includes(s.id));
+export const isLiveService = (id: string) => (LIVE_SERVICE_IDS as readonly string[]).includes(id);
 
 export const TRUCK_TYPES = [
   "Semi / Class 8", "Box truck", "Dump truck", "Reefer", "Flatbed", "Tanker", "Pickup / Class 3-5", "Bus / Coach", "Other",
@@ -18,6 +23,22 @@ export const BRANDS = ["Freightliner", "Peterbilt", "Kenworth", "Volvo", "Intern
 export const BUSINESS_TYPES = [
   "Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop", "Parts supplier", "Rental yard", "Dealer", "Lender / financing",
 ] as const;
+/** Business types offered at sign-up during the pilot (the others stay valid for existing records). */
+export const LIVE_BUSINESS_TYPES = ["Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop", "Dealer"] as const;
+
+/** Insurance each provider needs, by the services they offer. General liability is always required. */
+export const INSURANCE_TYPES = {
+  general_liability: { label: "General liability", why: "Required for every provider." },
+  garagekeepers: { label: "Garagekeepers", why: "Covers a customer's truck while it's in your care. Required for Repair and Tires." },
+  on_hook: { label: "On-hook (cargo / towing)", why: "Covers the truck while it's on your tow. Required for Towing." },
+} as const;
+export type InsuranceType = keyof typeof INSURANCE_TYPES;
+export function requiredInsurance(categories: readonly string[]): InsuranceType[] {
+  const out: InsuranceType[] = ["general_liability"];
+  if (categories.some((c) => c === "repair" || c === "tires")) out.push("garagekeepers");
+  if (categories.includes("towing")) out.push("on_hook");
+  return out;
+}
 
 /** Time a provider has to accept, by urgency. */
 export const ACCEPT_WINDOW_SEC = { urgent: 10 * 60, planned: 24 * 60 * 60 } as const;

@@ -154,16 +154,16 @@ test("requests expire when the accept window passes", async () => {
   await p1.agent.post(`/api/provider/offers/${r.body.id}/accept`).set(H).expect(404);
 });
 
-test("planned requests get a 24-hour window, and tier delays order the alerts", async () => {
+test("planned requests get a 24-hour window, and every provider is alerted at the same moment (no paid ranking)", async () => {
   const [p1, p2] = await twoTowProviders();
   await q("UPDATE providers SET tier='basic' WHERE id=$1", [p2.id]);
   const c = await signupCustomer("Planned");
   const r = await c.post("/api/customer/requests").set(H).send({ ...towRequest, urgency: "planned" }).expect(201);
   const offers = await q("SELECT provider_id, notify_at FROM request_offers WHERE request_id=$1 AND provider_id = ANY($2)", [r.body.id, [p1.id, p2.id]]);
   const premium = offers.find((o) => o.provider_id === p1.id)!, basic = offers.find((o) => o.provider_id === p2.id)!;
-  assert.ok(new Date(basic.notify_at) > new Date(premium.notify_at), "Basic is alerted after Premium");
+  assert.equal(new Date(basic.notify_at).getTime(), new Date(premium.notify_at).getTime(), "Basic and Premium are alerted together");
   const feed = await p2.agent.get("/api/provider/offers").expect(200);
-  assert.ok(!feed.body.offers.some((o: any) => o.id === r.body.id), "Basic can't see it yet");
+  assert.ok(feed.body.offers.some((o: any) => o.id === r.body.id), "Basic sees it right away");
   const exp = await one("SELECT round(extract(epoch FROM expires_at - created_at) / 3600) AS h FROM requests WHERE id=$1", [r.body.id]);
   assert.equal(Number(exp.h), 24);
 });
@@ -387,7 +387,7 @@ test("F1: admin switches turn payments, discounts and markup off and on (finance
   await finance.put("/api/admin/settings").set(H).send({ new_account_max_active: 3 }).expect(403); // safety limits: owner or operations
   await finance.put("/api/admin/settings").set(H).send({ markup_enabled: false, payments_enabled: false }).expect(200);
   const cfg = await request(app).get("/api/config").expect(200);
-  assert.deepEqual(cfg.body.features, { payments: false, discounts: true, markup: false, tripFee: 0, priceJumpPercent: 25, requestHelp: true });
+  assert.deepEqual(cfg.body.features, { payments: false, discounts: true, markup: false, tripFee: 0, priceJumpPercent: 25, requestHelp: true, pilotFreePlans: true });
   const [p1] = await twoTowProviders();
   const c = await signupCustomer("Switch Tester");
   const r = await c.post("/api/customer/requests").set(H).send(towRequest).expect(201);

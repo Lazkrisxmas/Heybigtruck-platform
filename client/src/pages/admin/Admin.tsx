@@ -55,7 +55,7 @@ export function Providers() {
         <td><Link to={`/providers/${p.id}`} className="bold">{p.name}</Link><div className="tiny muted">{p.business_type} · {p.city}, {p.state} · {p.owner_email}</div><div className="tiny muted">{p.categories.map(serviceLabel).join(", ") || "no services yet"}</div></td>
         <td><span className={`badge ${p.status === "approved" ? "good" : p.status === "pending" ? "warn" : "bad"}`}>{p.status}</span></td>
         <td><TierEdit p={p} canEdit={can(me?.admin_role, "finance", "operations")} onDone={reload} /></td>
-        <td className="small"><span className={`badge ${p.docs_status === "approved" ? "good" : p.docs_status === "pending" ? "warn" : ""}`}>{p.docs_status}</span><br />{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank">License</a> : "—"} · {p.insurance_file ? <a href={`/api/files/${p.insurance_file}`} target="_blank">Insurance</a> : "—"}
+        <td className="small"><span className={`badge ${p.docs_status === "approved" ? "good" : p.docs_status === "pending" ? "warn" : ""}`}>{p.docs_status}</span><br />{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank">License</a> : "—"} · {p.insurance_file ? <a href={`/api/files/${p.insurance_file}`} target="_blank">GL</a> : "—"}{p.garagekeepers_file ? <> · <a href={`/api/files/${p.garagekeepers_file}`} target="_blank">Garagekeepers</a></> : null}{p.on_hook_file ? <> · <a href={`/api/files/${p.on_hook_file}`} target="_blank">On-hook</a></> : null}
           <div className="tiny muted">{p.verified_assets} verified truck/equipment</div></td>
         <td className="small"><label className="check" title="Honor customer-side discounts (the provider pays for them)">
             <input type="checkbox" aria-label={`Customer discounts for ${p.name}`} checked={p.accepts_customer_discounts} disabled={!can(me?.admin_role, "finance", "operations")}
@@ -163,7 +163,7 @@ export function Reports() {
   const { data, loading, reload } = useApi<any[]>("/admin/reports", ["report"]);
   return <div className="page wide">
     <h1>Fake-request reports</h1>
-    <p className="small muted">No refunds. Uphold a report to confirm it, then block the customer if needed.</p>
+    <p className="small muted">Uphold a report to confirm it, then block the customer if needed. Money disputes follow the <a href="/policy/disputes" target="_blank">dispute & refund policy</a>.</p>
     {loading ? <Loading /> : !data?.length ? <Empty icon="✅" title="No reports" /> : <div className="list">{data.map((r) => <div key={r.id} className="card tight">
       <div className="row between"><span className="bold">{r.provider_name} reported {r.customer_name}</span><span className={`badge ${r.status === "open" ? "warn" : r.status === "upheld" ? "bad" : ""}`}>{r.status}</span></div>
       <div className="small">{r.reason}</div><div className="tiny muted"><Link to={`/admin/requests/${r.request_id}`}>Request #{r.request_id}</Link> · {serviceLabel(r.service)} · {r.customer_phone} · {ago(r.created_at)}</div>
@@ -240,6 +240,7 @@ export function Audit() {
 }
 
 const SWITCHES: [string, string, string][] = [
+  ["pilot_free_plans", "Free provider plan (pilot)", "Every provider is on the $0 pilot plan: no subscription check, no plan caps on services or area, no paid plan changes. Off: paid plans and their limits apply."],
   ["payments_enabled", "In-app job payment", "Customers approve and pay the provider's quote in the app. Off: quotes stay on record, providers can close jobs without in-app payment."],
   ["discounts_enabled", "Discounts", "Provider and customer discounts show and apply at payment. Off: all discounts are hidden and not applied (nothing is deleted)."],
   ["markup_enabled", "Markup & platform service fee", "HeyBigTruck's % and flat fee are added to new quotes. Off: new quotes carry no platform fee (sent quotes keep their price)."],

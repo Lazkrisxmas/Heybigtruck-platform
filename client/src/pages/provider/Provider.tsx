@@ -4,7 +4,7 @@ import { api, money, post, put, ago, usd, when } from "../../api";
 import { useApi } from "../../hooks";
 import { useAuth } from "../../auth";
 import { useLive } from "../../live";
-import { BRANDS, BUSINESS_TYPES, PREP_SUGGESTIONS, REQUIRED_SHOTS, ROADWORTHY_CHECKS, SERVICES, SHOT_LABEL } from "../../../../shared/constants";
+import { BRANDS, BUSINESS_TYPES, INSURANCE_TYPES, LIVE_SERVICES, PREP_SUGGESTIONS, REQUIRED_SHOTS, ROADWORTHY_CHECKS, requiredInsurance, SHOT_LABEL } from "../../../../shared/constants";
 import {
   Action, Chat, Countdown, directionsUrl, Empty, ErrorBox, Loading, MapView, PhotoUpload, PinPicker,
   serviceLabel, SERVICE_ICON, Stars, StatusBadge, Timeline, toast, CallButton, PriceBreakdown, PaidInAppNote, CameraButton, IntakeView, TrustBadge, TrustPanel,
@@ -167,7 +167,7 @@ export function JobDetail() {
     <div style={{ marginTop: "1rem" }}>
       {j.report ? <div className="alert info">You reported this request ({j.report.status}).</div>
         : !showReport ? <button className="btn-bad btn-sm" onClick={() => setShowReport(true)}>Report fake request</button>
-        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. There are no refunds, as your plan is a flat subscription.</p>
+        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. Price disputes between you and a customer follow the <a href="/policy/disputes" target="_blank">dispute & refund policy</a>.</p>
           <textarea aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What happened?" maxLength={1000} />
           <div className="row" style={{ marginTop: ".5rem" }}><Action className="btn-bad" disabled={reason.trim().length < 5} run={async () => { await post(`/provider/jobs/${j.id}/report`, { reason }); toast("Report sent to HeyBigTruck"); reload(); }}>Send report</Action>
             <button className="btn" onClick={() => setShowReport(false)}>Cancel</button></div></div>}
@@ -297,14 +297,17 @@ function QuoteCard({ j, active, onDone }: { j: any; active: boolean; onDone: () 
 
 /* ------------------------------ Business profile ------------------------------ */
 export function BusinessProfile() {
-  const { me } = useAuth();
+  const { me, config } = useAuth();
+  const pilot = !!config.features.pilotFreePlans;
   const { data: b, loading, reload } = useApi<any>("/provider/business", ["business"]);
   const [f, setF] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { if (b) setF({ name: b.name, businessType: b.business_type, categories: b.categories, about: b.about, city: b.city, state: b.state || "TX", lat: b.lat, lng: b.lng,
     radiusMiles: b.radius_miles, open247: b.open_24_7, hours: b.hours, mobileService: b.mobile_service, brands: b.brands, yearsInBusiness: b.years_in_business, rateGuide: b.rate_guide,
     photos: (b.photos ?? []).map((u: string) => Number(u.split("/").pop())).filter(Boolean), licenseFile: b.license_file, insuranceFile: b.insurance_file,
-    usdot: b.usdot ?? "", insuranceExpiresAt: b.insurance_expires_at ? String(b.insurance_expires_at).slice(0, 10) : null }); }, [b]);
+    usdot: b.usdot ?? "", insuranceExpiresAt: b.insurance_expires_at ? String(b.insurance_expires_at).slice(0, 10) : null,
+    garagekeepersFile: b.garagekeepers_file, garagekeepersExpiresAt: b.garagekeepers_expires_at ? String(b.garagekeepers_expires_at).slice(0, 10) : null,
+    onHookFile: b.on_hook_file, onHookExpiresAt: b.on_hook_expires_at ? String(b.on_hook_expires_at).slice(0, 10) : null }); }, [b]);
   if (loading || !f) return <div className="page"><Loading /></div>;
   const owner = me?.provider_role === "owner";
   const toggle = (k: "categories" | "brands", v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x: string) => x !== v) : [...f[k], v] });
@@ -317,13 +320,13 @@ export function BusinessProfile() {
     <fieldset disabled={!owner} style={{ border: "none", padding: 0, margin: 0 }}>
       <div className="field"><label>Business name</label><input value={f.name} onChange={set("name")} /></div>
       <div className="field"><label>Business type</label><select value={f.businessType} onChange={set("businessType")}>{BUSINESS_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
-      <div className="field"><label>Services ({b.plan_name} plan allows {b.max_categories >= 99 ? "all" : b.max_categories})</label>
-        <div className="chips" style={{ flexWrap: "wrap" }}>{SERVICES.map((s) => <button type="button" key={s.id} className={`chip ${f.categories.includes(s.id) ? "on" : ""}`} onClick={() => toggle("categories", s.id)}>{SERVICE_ICON[s.id]} {s.label}</button>)}</div></div>
+      <div className="field"><label>Services{pilot ? "" : ` (${b.plan_name} plan allows ${b.max_categories >= 99 ? "all" : b.max_categories})`}</label>
+        <div className="chips" style={{ flexWrap: "wrap" }}>{LIVE_SERVICES.map((s) => <button type="button" key={s.id} className={`chip ${f.categories.includes(s.id) ? "on" : ""}`} onClick={() => toggle("categories", s.id)}>{SERVICE_ICON[s.id]} {s.label}</button>)}</div></div>
       <div className="field"><label>About</label><textarea value={f.about} onChange={set("about")} maxLength={1500} /></div>
       <div className="row"><div className="field grow"><label>City</label><input value={f.city} onChange={set("city")} /></div><div className="field" style={{ width: 90 }}><label>State</label><input value={f.state} maxLength={2} onChange={set("state")} /></div></div>
-      <div className="field"><label>Base location and service area: {f.radiusMiles} miles (plan max {b.plan_radius})</label>
+      <div className="field"><label>Base location and service area: {f.radiusMiles} miles{pilot ? "" : ` (plan max ${b.plan_radius})`}</label>
         <PinPicker lat={f.lat} lng={f.lng} radiusMiles={f.radiusMiles} onChange={(lat, lng) => setF({ ...f, lat, lng })} />
-        <input type="range" min={5} max={b.plan_radius} value={Math.min(f.radiusMiles, b.plan_radius)} onChange={set("radiusMiles")} aria-label="Service radius" style={{ marginTop: ".5rem", padding: 0 }} /></div>
+        <input type="range" min={5} max={pilot ? 300 : b.plan_radius} value={Math.min(f.radiusMiles, pilot ? 300 : b.plan_radius)} onChange={set("radiusMiles")} aria-label="Service radius" style={{ marginTop: ".5rem", padding: 0 }} /></div>
       <label className="check field"><input type="checkbox" checked={f.open247} onChange={set("open247")} /> Open 24/7</label>
       {!f.open247 && <div className="field"><label>Hours</label><input value={f.hours} onChange={set("hours")} placeholder="Mon–Sat 7 AM – 7 PM" /></div>}
       <label className="check field"><input type="checkbox" checked={f.mobileService} onChange={set("mobileService")} /> We come to the truck (mobile service)</label>
@@ -335,14 +338,24 @@ export function BusinessProfile() {
       <div className="card field"><div className="row between"><h3 style={{ margin: 0 }}>Verification documents</h3>
         <span className={`badge ${b.docs_status === "approved" ? "good" : b.docs_status === "pending" ? "warn" : "bad"}`}>{({ approved: "✓ verified", pending: "under review", rejected: "fix needed", expired: "expired", missing: "missing" } as any)[b.docs_status]}</span></div>
         {b.docs_note && b.docs_status !== "approved" && <div className="alert warn small">{b.docs_note}</div>}
-        <p className="small muted">Upload your business license and proof of insurance (PDF or photo). HeyBigTruck checks them; changes go back to review.</p>
-        <div className="row"><div className="field grow"><label>USDOT number</label><input inputMode="numeric" value={f.usdot} maxLength={8} onChange={set("usdot")} /></div>
-          <div className="field grow"><label>Insurance expires</label><input type="date" value={f.insuranceExpiresAt ?? ""} onChange={(e) => setF({ ...f, insuranceExpiresAt: e.target.value || null })} /></div></div>
+        <p className="small muted">Upload your business license and each insurance your services need (PDF or photo). HeyBigTruck checks them; changes go back to review. Review starts once everything required is uploaded.</p>
+        <div className="row"><div className="field grow"><label>USDOT number</label><input inputMode="numeric" value={f.usdot} maxLength={8} onChange={set("usdot")} /></div></div>
         <div className="row wrap"><span className="small">License: {f.licenseFile ? "✓ uploaded" : "missing"}</span><PhotoUpload value={[]} max={1} accept="image/*,application/pdf" onChange={([id]) => setF({ ...f, licenseFile: id })} /></div>
-        <div className="row wrap"><span className="small">Insurance: {f.insuranceFile ? "✓ uploaded" : "missing"}</span><PhotoUpload value={[]} max={1} accept="image/*,application/pdf" onChange={([id]) => setF({ ...f, insuranceFile: id })} /></div></div>
+        {([["general_liability", "insuranceFile", "insuranceExpiresAt"], ["garagekeepers", "garagekeepersFile", "garagekeepersExpiresAt"], ["on_hook", "onHookFile", "onHookExpiresAt"]] as const).map(([type, fileKey, expKey]) => {
+          const needed = requiredInsurance(f.categories).includes(type);
+          if (!needed && !f[fileKey]) return null;
+          return <div key={type} className="card tight" style={{ margin: ".5rem 0" }}>
+            <div className="row between"><span className="bold small">{INSURANCE_TYPES[type].label} insurance</span>
+              <span className={`badge ${f[fileKey] ? "good" : needed ? "bad" : ""}`}>{f[fileKey] ? "✓ uploaded" : needed ? "required" : "optional"}</span></div>
+            <div className="tiny muted">{INSURANCE_TYPES[type].why}</div>
+            <div className="row wrap"><div className="field grow"><label>Expires</label><input type="date" value={f[expKey] ?? ""} onChange={(e) => setF({ ...f, [expKey]: e.target.value || null })} /></div>
+              <PhotoUpload value={[]} max={1} accept="image/*,application/pdf" onChange={([id]) => setF({ ...f, [fileKey]: id })} /></div>
+          </div>;
+        })}</div>
       {owner && <Action className="btn-primary btn-block btn-big" run={async () => {
         setErr(null);
-        try { const r = await put("/provider/business", f); toast(r.radiusCapped ? `Saved. Area capped at ${r.radiusCapped} mi by your plan.` : "Profile saved"); reload(); }
+        try { const r = await put("/provider/business", f);
+          toast(r.radiusCapped ? `Saved. Area capped at ${r.radiusCapped} mi by your plan.` : r.missingInsurance?.length ? `Saved. Still needed for review: ${r.missingInsurance.map((k: keyof typeof INSURANCE_TYPES) => INSURANCE_TYPES[k].label).join(", ")} insurance.` : "Profile saved"); reload(); }
         catch (e: any) { setErr(e.message); }
       }}>Save profile</Action>}
     </fieldset>
@@ -360,12 +373,25 @@ export function BusinessProfile() {
 
 /* ------------------------------ Plan & billing ------------------------------ */
 export function PlanBilling() {
-  const { me } = useAuth();
+  const { me, config } = useAuth();
   const { data: b, reload } = useApi<any>("/provider/business", ["business"]);
   const { data: plans } = useApi<any[]>("/provider/plans");
   const owner = me?.provider_role === "owner";
   return <div className="page">
     <h1>Plan & billing</h1>
+    {config.features.pilotFreePlans ? <>
+      <div className="card" style={{ borderColor: "var(--accent)", borderWidth: 2 }}>
+        <div className="row between"><h3 style={{ margin: 0 }}>Pilot plan</h3><div><span className="bold" style={{ fontSize: "1.4rem" }}>$0</span><span className="small muted">/mo</span></div></div>
+        <ul className="small" style={{ margin: ".5rem 0", paddingLeft: "1.1rem" }}>
+          <li>Free for every provider during the HeyBigTruck pilot. No card needed.</li>
+          <li>All live services (Repair, Towing, Tires) and your full service area.</li>
+          <li>Every matching provider gets each alert at the same moment. Paying never buys an earlier alert or a higher place in search.</li>
+          <li>You keep your quote. The HeyBigTruck service fee is shown to the customer and added on their side.</li>
+        </ul>
+        <span className="badge dark">Current plan</span>
+      </div>
+      <p className="small muted">We'll tell you at least 30 days before any paid plan starts. Nothing changes without notice.</p>
+    </> : <>
     <p className="muted small">One monthly subscription. No per-lead fees. Card only. Prices shown are demo prices.</p>
     {b?.subscription === "trial" && <div className="alert info">You're on a free trial of {b.plan_name} until {new Date(b.trial_ends_at).toLocaleDateString()}.</div>}
     <div className="list">{plans?.map((p) => <div key={p.tier} className="card" style={{ borderColor: b?.tier === p.tier ? "var(--accent)" : undefined, borderWidth: b?.tier === p.tier ? 2 : 1 }}>
@@ -373,8 +399,7 @@ export function PlanBilling() {
       <ul className="small" style={{ margin: ".5rem 0", paddingLeft: "1.1rem" }}>
         <li>Service area up to {p.radius_miles} miles</li>
         <li>{p.max_categories >= 99 ? "All service categories" : `${p.max_categories} service categor${p.max_categories === 1 ? "y" : "ies"}`}</li>
-        <li>{p.alert_delay_urgent_sec === 0 ? "First to get every alert" : `Alerts ${p.alert_delay_urgent_sec >= 120 ? "after Pro and Premium" : "right after Premium"}`}</li>
-        {p.badge && <li>Top placement in search and fleet / high-value jobs</li>}
+        <li>Every alert at the same moment as every other provider</li>
       </ul>
       {b?.tier === p.tier ? <span className="badge dark">Current plan</span>
         : owner && <Action className="btn-dark btn-sm" confirm={`Switch to ${p.name} for ${money(p.price_cents)}/month?`} run={async () => { const r = await post("/provider/plan", { tier: p.tier }); toast(r.categoriesTrimmed ? "Plan changed. Some services were removed to fit the plan." : "Plan changed"); reload(); }}>Switch to {p.name}</Action>}
@@ -382,6 +407,7 @@ export function PlanBilling() {
     <h2>Payment method</h2>
     <div className="card"><p className="small">💳 Credit or debit card. Secure card payments (Stripe) will be connected before launch. No card is charged in the demo.</p>
       <button className="btn" disabled>Add card (coming soon)</button></div>
+    </>}
   </div>;
 }
 
@@ -472,7 +498,7 @@ function AssetForm({ a, onDone, onCancel }: { a?: any; onDone: () => void; onCan
         <div className="row small" style={{ marginTop: ".3rem" }}><span>Last annual inspection:</span><input type="date" max={today()} style={{ width: "auto" }} value={f.checklist.inspection_date ?? ""} onChange={(e) => ck("inspection_date", e.target.value)} /></div>
         <div className="tiny muted">False answers can get the business removed. Customers rate truck condition after every job.</div></div>
     </>}
-    <div className="field"><label>Used for</label><div className="chips" style={{ flexWrap: "wrap" }}>{SERVICES.map((s) => <button type="button" key={s.id} className={`chip ${f.services.includes(s.id) ? "on" : ""}`}
+    <div className="field"><label>Used for</label><div className="chips" style={{ flexWrap: "wrap" }}>{LIVE_SERVICES.map((s) => <button type="button" key={s.id} className={`chip ${f.services.includes(s.id) ? "on" : ""}`}
       onClick={() => setF({ ...f, services: f.services.includes(s.id) ? f.services.filter((x: string) => x !== s.id) : [...f.services, s.id] })}>{s.label}</button>)}</div></div>
     <div className="row"><Action className="btn-primary" run={async () => { setErr(null); try { a ? await put(`/provider/assets/${a.id}`, f) : await post("/provider/assets", f); onDone(); } catch (e: any) { setErr(e.message); } }}>Save</Action>
       <button className="btn" onClick={onCancel}>Cancel</button></div>

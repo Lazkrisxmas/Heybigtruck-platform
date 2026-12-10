@@ -5,7 +5,7 @@ import { post, del, ago, usd, when } from "../../api";
 import { useApi, useLocation } from "../../hooks";
 import { useAuth } from "../../auth";
 import { FreeToolsSection, HelpButton } from "./FreeTools";
-import { BRANDS, INTAKE_QUESTIONS, INTAKE_SYMPTOMS, SERVICES, TRUCK_TYPES } from "../../../../shared/constants";
+import { BRANDS, INTAKE_QUESTIONS, INTAKE_SYMPTOMS, LIVE_SERVICES, TRUCK_TYPES } from "../../../../shared/constants";
 import {
   Action, Chat, Countdown, directionsUrl, Empty, ErrorBox, Loading, MapView, PhotoUpload, PinPicker,
   serviceLabel, SERVICE_ICON, StarInput, Stars, StatusBadge, Timeline, toast, CallButton, PriceBreakdown, PaidInAppNote, TrustBadge, TrustPanel,
@@ -20,7 +20,7 @@ export function CustomerHome() {
     <h1>Hi {me?.name.split(" ")[0]} 👋</h1>
     <p className="muted">What does your truck need?</p>
     <HelpButton />
-    <div className="tiles">{SERVICES.map((s) => <Link key={s.id} className="tile" to={`/search?service=${s.id}`}><span className="ico">{SERVICE_ICON[s.id]}</span>{s.label}</Link>)}</div>
+    <div className="tiles">{LIVE_SERVICES.map((s) => <Link key={s.id} className="tile" to={`/search?service=${s.id}`}><span className="ico">{SERVICE_ICON[s.id]}</span>{s.label}</Link>)}</div>
     {active.length > 0 && <><h2>Active requests</h2><div className="list">{active.map((r) => <RequestRow key={r.id} r={r} />)}</div></>}
     <MyProviders />
     <FreeToolsSection />
@@ -72,7 +72,7 @@ export function Search() {
     <p className="small muted">Near: {loc.label}</p>
     <div className="chips" style={{ marginBottom: ".6rem" }}>
       <button className={`chip ${!service ? "on" : ""}`} onClick={() => setParams({})}>All</button>
-      {SERVICES.map((s) => <button key={s.id} className={`chip ${service === s.id ? "on" : ""}`} onClick={() => setParams({ service: s.id })}>{SERVICE_ICON[s.id]} {s.label}</button>)}
+      {LIVE_SERVICES.map((s) => <button key={s.id} className={`chip ${service === s.id ? "on" : ""}`} onClick={() => setParams({ service: s.id })}>{SERVICE_ICON[s.id]} {s.label}</button>)}
     </div>
     <div className="chips" style={{ marginBottom: ".6rem" }}>
       <button className={`chip ${f.open247 ? "on" : ""}`} onClick={() => setF({ ...f, open247: !f.open247 })}>Open 24/7</button>
@@ -183,7 +183,9 @@ export function NewRequest() {
   const { loc, ask, asking } = useLocation();
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const here = pin ?? { lat: loc.lat, lng: loc.lng };
-  const [f, setF] = useState({ service: params.get("service") || "repair", truckType: (params.get("truckType") || TRUCK_TYPES[0]) as string, truckDetails: params.get("truckDetails") ?? "", description: "", urgency: "urgent", address: "" });
+  const [f, setF] = useState({ service: params.get("service") || "repair", truckType: (params.get("truckType") || TRUCK_TYPES[0]) as string, truckDetails: params.get("truckDetails") ?? "", description: "", urgency: "urgent", address: "", unitNumber: "" });
+  const [truckId, setTruckId] = useState<number | null>(null);
+  const { data: myTrucks } = useApi<any[]>("/customer/trucks");
   const [intake, setIntake] = useState<{ symptoms: string[]; canMove: boolean | null; loaded: boolean | null; safeSpot: boolean | null }>({ symptoms: [], canMove: null, loaded: null, safeSpot: null });
   const toggleSymptom = (x: string) => setIntake({ ...intake, symptoms: intake.symptoms.includes(x) ? intake.symptoms.filter((y) => y !== x) : [...intake.symptoms, x] });
   const [photos, setPhotos] = useState<number[]>([]);
@@ -201,7 +203,7 @@ export function NewRequest() {
         // Phone GPS (if allowed) goes along so a pin far from the phone can be flagged. It is never shown to providers.
         const device = loc.gps ? { deviceLat: loc.lat, deviceLng: loc.lng } : {};
         const symptoms = intake.symptoms.filter((x) => INTAKE_SYMPTOMS[f.service]?.includes(x));
-        const r = await post("/customer/requests", { ...f, mode: providerId ? "direct" : "quick", providerId, lat: here.lat, lng: here.lng, photos, intake: { ...intake, symptoms }, ...device });
+        const r = await post("/customer/requests", { ...f, mode: providerId ? "direct" : "quick", providerId, lat: here.lat, lng: here.lng, photos, intake: { ...intake, symptoms }, customerTruckId: truckId, ...device });
         toast(r.providersAlerted ? `Sent! ${r.providersAlerted} provider${r.providersAlerted === 1 ? "" : "s"} alerted.` : "Sent. No providers cover this spot yet — we'll keep looking.");
         nav(`/requests/${r.id}`);
       } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
@@ -210,7 +212,16 @@ export function NewRequest() {
         <button type="button" className={f.urgency === "urgent" ? "on" : ""} onClick={() => setF({ ...f, urgency: "urgent" })}>🚨 Urgent (roadside)</button>
         <button type="button" className={f.urgency === "planned" ? "on" : ""} onClick={() => setF({ ...f, urgency: "planned" })}>📅 Planned</button></div>
         <div className="tiny muted" style={{ marginTop: ".25rem" }}>{f.urgency === "urgent" ? "Providers have 10 minutes to accept." : "Providers have 24 hours to accept."}</div></div>
-      <div className="field"><label htmlFor="svc">Service</label><select id="svc" value={f.service} onChange={set("service")}>{SERVICES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>
+      <div className="field"><label htmlFor="svc">Service</label><select id="svc" value={f.service} onChange={set("service")}>{LIVE_SERVICES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>
+      {!!myTrucks?.length && <div className="field"><label htmlFor="mt">Which truck? (from your Truck File)</label>
+        <select id="mt" value={truckId ?? ""} onChange={(e) => {
+          const t = myTrucks.find((x) => x.id === Number(e.target.value));
+          setTruckId(t ? t.id : null);
+          if (t) setF({ ...f, truckType: TRUCK_TYPES.includes(t.truck_type) ? t.truck_type : f.truckType, truckDetails: [t.year, t.make, t.model].filter(Boolean).join(" ") + (t.vin ? ` · VIN ${t.vin}` : ""),
+            unitNumber: f.unitNumber || (t.nickname ?? "").slice(0, 20) });
+        }}><option value="">Another truck</option>{myTrucks.map((t) => <option key={t.id} value={t.id}>{t.nickname || [t.year, t.make, t.model].filter(Boolean).join(" ") || t.truck_type}</option>)}</select></div>}
+      <div className="field"><label htmlFor="un">Unit number (optional)</label><input id="un" placeholder="Fleet unit #, e.g. 214" value={f.unitNumber} onChange={set("unitNumber")} maxLength={20} />
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>Shows on the receipt, so your office can match the bill to the truck.</div></div>
       <div className="field"><label htmlFor="tt">Truck type</label><select id="tt" value={f.truckType} onChange={set("truckType")}>{TRUCK_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
       <div className="field"><label htmlFor="td">Year, make, model (optional)</label><input id="td" placeholder="2019 Freightliner Cascadia" value={f.truckDetails} onChange={set("truckDetails")} maxLength={200} /></div>
       <div className="field"><label>What's happening? (tap all that fit)</label>
@@ -317,9 +328,10 @@ export function RequestDetail() {
           {r.quote.jump_percent >= (config.features.priceJumpPercent ?? 25) && <div className="alert warn small" role="alert">⚠️ This price is <b>{r.quote.jump_percent}% higher</b> than the first quote ({usd(r.first_quote_cents)}). You don't have to accept it: ask for a new quote, or report a problem if you feel pressured.</div>}
           <PriceBreakdown b={r.quote} view="customer" />
           {r.quote.note && <p className="small" style={{ marginTop: ".4rem" }}>Included: {r.quote.note}</p>}
-          {config.features.payments ? <Action className="btn-primary btn-block btn-big" confirm={`Pay ${usd(r.quote.total_cents)} now? (Demo: test card, no real charge)`} run={async () => {
+          {config.features.payments ? <><Action className="btn-primary btn-block btn-big" confirm={`Pay ${usd(r.quote.total_cents)} now? (Demo: test card, no real charge)`} run={async () => {
             await post(`/customer/requests/${r.id}/quotes/${r.quote.id}/pay`, { expectedTotalCents: r.quote.total_cents }); toast("Paid. Thank you!"); reload();
           }}>Approve & pay {usd(r.quote.total_cents)}</Action>
+            <SendToPayer requestId={r.id} quoteId={r.quote.id} /></>
             : <div className="alert info small">In-app payment is paused right now. This price stays on record here; settle it with the provider.</div>}
           <Action className="btn-link" run={async () => { await post(`/customer/requests/${r.id}/quotes/${r.quote.id}/decline`); toast("We asked the provider for a new quote"); reload(); }}>Ask for a new quote</Action>
         </> : <p className="small muted">The provider will send a price here. You approve and pay in the app.</p>}
@@ -402,11 +414,46 @@ export function Receipt() {
       <div className="small"><b>Billed to:</b> {r.customer_name}{r.customer_company ? `, ${r.customer_company}` : ""}</div>
       <div className="small"><b>Provider:</b> {r.provider_name} · {r.provider_city}, {r.provider_state}</div>
       <div className="small"><b>Job:</b> {serviceLabel(r.service)} · {r.truck_type}{r.truck_details ? ` · ${r.truck_details}` : ""} · request #{r.id}{r.completed_at ? ` · completed ${when(r.completed_at)}` : ""}</div>
+      {r.unit_number && <div className="small"><b>Unit #:</b> {r.unit_number}</div>}
+      {r.payment.paid_by_link && <div className="small"><b>Paid by:</b> {r.payment.payer_name || "dispatcher"} (pay link)</div>}
       {r.quote?.note && <div className="small"><b>Included:</b> {r.quote.note}</div>}
       <hr className="divider" />
       <PriceBreakdown b={r.quote} view="customer" />
-      <p className="tiny muted">Paid through HeyBigTruck. Keep this receipt for your records. Questions: contact HeyBigTruck support with the receipt number.</p>
+      {r.first_quote_total_cents != null && r.first_quote_total_cents !== r.payment.total_cents && <div className="small" style={{ marginTop: ".4rem" }}>
+        <b>First quote:</b> {usd(r.first_quote_total_cents)} · <b>Paid:</b> {usd(r.payment.total_cents)} ({r.payment.total_cents > r.first_quote_total_cents ? "+" : "−"}{usd(Math.abs(r.payment.total_cents - r.first_quote_total_cents))})</div>}
+      <p className="tiny muted">Paid through HeyBigTruck. Keep this receipt for your records. Questions: contact HeyBigTruck support with the receipt number. See the <a href="/policy/disputes">dispute & refund policy</a>.</p>
       <button className="btn hide-print" onClick={() => window.print()}>Print or save as PDF</button>
     </div>
+  </div>;
+}
+
+/** Batch 1: send the quote to whoever pays (dispatcher, fleet office, owner). They open a link and pay; no account needed. */
+function SendToPayer({ requestId, quoteId }: { requestId: number; quoteId: number }) {
+  const [open, setOpen] = useState(false);
+  const { data: saved } = useApi<any>(open ? "/customer/pay-link-contact" : null);
+  const [f, setF] = useState<{ payerName: string; payerContact: string } | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+  const v = f ?? { payerName: saved?.name ?? "", payerContact: saved?.contact ?? "" };
+  if (!open) return <button className="btn btn-block" style={{ marginTop: ".5rem" }} onClick={() => setOpen(true)}>📨 Send to dispatcher to pay</button>;
+  return <div className="card tight" style={{ marginTop: ".5rem" }}>
+    <div className="bold small">Send this quote to whoever pays</div>
+    <div className="tiny muted">They get a link to see the quote and pay. It works for 48 hours. A new quote cancels the link.</div>
+    {link ? <div className="stack" style={{ marginTop: ".4rem" }}>
+      <input readOnly value={link} aria-label="Pay link" onFocus={(e) => e.target.select()} />
+      <div className="row wrap">
+        <button className="btn-sm btn-primary" onClick={async () => { await navigator.clipboard?.writeText(link); toast("Link copied"); }}>Copy link</button>
+        {"share" in navigator && <button className="btn-sm" onClick={() => (navigator as any).share({ title: "HeyBigTruck quote to pay", url: link }).catch(() => {})}>Share…</button>}
+      </div>
+      <div className="tiny muted">Text it to {v.payerName || "your dispatcher"}. Text messages from HeyBigTruck come later.</div>
+    </div> : <>
+      <div className="row wrap" style={{ marginTop: ".4rem" }}>
+        <div className="field grow"><label htmlFor="pn">Name</label><input id="pn" value={v.payerName} maxLength={80} placeholder="Maria (dispatch)" onChange={(e) => setF({ ...v, payerName: e.target.value })} /></div>
+        <div className="field grow"><label htmlFor="pc">Phone or email (for your records)</label><input id="pc" value={v.payerContact} maxLength={120} onChange={(e) => setF({ ...v, payerContact: e.target.value })} /></div>
+      </div>
+      <Action className="btn-primary btn-sm" disabled={v.payerName.trim().length < 2} run={async () => {
+        const r = await post(`/customer/requests/${requestId}/quotes/${quoteId}/pay-link`, { ...v, remember: true });
+        setLink(window.location.origin + r.url);
+      }}>Create pay link</Action>
+    </>}
   </div>;
 }

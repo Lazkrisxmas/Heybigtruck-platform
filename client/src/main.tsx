@@ -21,6 +21,7 @@ import { FreeTier } from "./pages/admin/FreeTier";
 import * as Pricing from "./pages/admin/Pricing";
 import * as Trust from "./pages/admin/Trust";
 import { post } from "./api";
+import { DisputePolicy, PayLinkPage } from "./pages/public/PublicPages";
 
 // Brand colors -> CSS variables (one file to rebrand: shared/brand.ts)
 const c = brand.colors;
@@ -168,13 +169,25 @@ function Root() {
   return <div className={config.demoMode ? "demo-on" : ""}>
     <DemoStrip />
     <InstallPrompt />
+    {/* Batch 1: public pages that work with or without an account (pay link, dispute policy). */}
+    <Routes>
+      <Route path="/pay/:token" element={<PayLinkPage />} />
+      <Route path="/policy/disputes" element={<DisputePolicy />} />
+      <Route path="*" element={<SignedInOrOut />} />
+    </Routes>
+    <Toaster />
+  </div>;
+}
+
+function SignedInOrOut() {
+  const { me } = useAuth();
+  return <>
     {!me ? <Routes>
       <Route path="/signin" element={<SignIn />} />
       <Route path="/join" element={<ProviderSignup />} />
       <Route path="*" element={<Navigate to="/signin" />} />
     </Routes> : me.kind === "customer" ? <CustomerApp /> : me.kind === "provider" ? <ProviderApp /> : <AdminApp />}
-    <Toaster />
-  </div>;
+  </>;
 }
 
 createRoot(document.getElementById("root")!).render(<StrictMode><BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><AuthProvider><Root /></AuthProvider></BrowserRouter></StrictMode>);

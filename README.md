@@ -16,7 +16,7 @@ Three sides, one sign-in. The account type decides which app opens.
 2. Urgent (roadside) requests give providers **10 minutes** to accept; planned requests give **24 hours**. Unaccepted requests expire automatically.
 3. Plan tier sets who hears first: Premium at once, Pro after a short delay, Basic after that (delays are editable in Admin → Plans & pricing).
 4. Before accepting, providers see the job, the distance and a rough area only. **The customer's phone and exact location unlock only for the provider who accepts.**
-5. The provider updates the status (on the way, in progress, done), can call the customer, chat, get directions, and report a fake request. There are no refunds; admin can block the phone number.
+5. The provider updates the status (on the way, in progress, done), can call the customer, chat, get directions, and report a fake request. Admin can block the phone number. Money disputes follow the dispute & refund policy at `/policy/disputes`.
 6. The provider sends a **quote** in the app. The customer sees the **all-in total first**, then the provider's price, the HeyBigTruck platform service fee and any discount, and **approves and pays in the app**. A job can only be marked done after it is paid in the app.
 7. After a job is done, the customer can leave one review (speed, price, quality, communication).
 

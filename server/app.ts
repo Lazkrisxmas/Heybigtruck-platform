@@ -11,6 +11,7 @@ import { providerRouter } from "./routes/provider.ts";
 import { adminRouter } from "./routes/admin.ts";
 import { sharedRouter } from "./routes/shared.ts";
 import { adminFreeRouter, freeRouter } from "./routes/freeTier.ts";
+import { payLinkCustomerRouter, payLinkPublicRouter } from "./routes/payLink.ts";
 import { pool } from "./db.ts";
 import { connectionCount } from "./lib/realtime.ts";
 import { getSettings } from "./lib/settings.ts";
@@ -48,7 +49,7 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {
     try {
       const s = await getSettings();
       res.json({ appEnv: config.appEnv, demoMode: config.demoMode, features: { payments: s.payments_enabled, discounts: s.discounts_enabled, markup: s.markup_enabled,
-        tripFee: s.trip_fee_enabled ? s.trip_fee_cents : 0, priceJumpPercent: s.price_jump_percent, requestHelp: s.request_help_enabled } });
+        tripFee: s.trip_fee_enabled ? s.trip_fee_cents : 0, priceJumpPercent: s.price_jump_percent, requestHelp: s.request_help_enabled, pilotFreePlans: s.pilot_free_plans } });
     } catch (e) { next(e); }
   });
 
@@ -57,8 +58,10 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {
     message: { error: "Too many requests. Slow down a little.", code: "rate_limited" } }));
   app.use("/api", csrfGuard, loadUser);
   app.use("/api/auth", authRouter);
+  app.use("/api/public", payLinkPublicRouter);
   app.use("/api/public", publicRouter);
   app.use("/api/customer", freeRouter);
+  app.use("/api/customer", payLinkCustomerRouter);
   app.use("/api/customer", customerRouter);
   app.use("/api/provider", providerRouter);
   app.use("/api/admin", adminFreeRouter);

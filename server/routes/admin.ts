@@ -10,7 +10,7 @@ import { toProvider, toUser } from "../lib/realtime.ts";
 import { priceQuote } from "../lib/pricing.ts";
 import { getSettings, setSetting, RISK_WEIGHTS } from "../lib/settings.ts";
 import { BAND_LABEL, providerRisk, requestRisk, RISK_LABEL, userRisk } from "../lib/risk.ts";
-import { RECHECK_DAYS, SERVICE_IDS } from "../../shared/constants.ts";
+import { RECHECK_DAYS, requiredInsurance, SERVICE_IDS } from "../../shared/constants.ts";
 import { bootWith, runScenario, SCENARIOS, type ScenarioId } from "../lib/lab.ts";
 
 export const adminRouter = Router();
@@ -42,7 +42,7 @@ adminRouter.get("/overview", h(async (_req, res) => {
 adminRouter.get("/providers", h(async (req, res) => {
   const f = parse(z.object({ status: z.enum(["pending", "approved", "rejected", "suspended", "all"]).default("all"), q: z.string().max(80).default("") }), req.query);
   res.json(await q(`SELECT p.id, p.name, p.business_type, p.city, p.state, p.status, p.tier, p.subscription, p.trial_ends_at, p.categories, p.jobs_completed,
-        p.license_file, p.insurance_file, p.created_at, p.accepts_customer_discounts, p.docs_status,
+        p.license_file, p.insurance_file, p.garagekeepers_file, p.on_hook_file, p.created_at, p.accepts_customer_discounts, p.docs_status,
         (SELECT count(*) FROM assets a WHERE a.provider_id=p.id AND a.status='approved')::int AS verified_assets,
         (SELECT count(*) FROM discounts d WHERE d.provider_id=p.id AND d.active)::int AS discounts,
         (SELECT email FROM users WHERE provider_id=p.id AND provider_role='owner' LIMIT 1) AS owner_email,
@@ -334,7 +334,7 @@ adminRouter.get("/settings", h(async (_req, res) => {
   res.json({ values: await getSettings(), meta: rows });
 }));
 
-const MONEY_SWITCHES = ["payments_enabled", "discounts_enabled", "markup_enabled", "trip_fee_enabled", "trip_fee_cents", "payout_hold_max_hours"] as const;
+const MONEY_SWITCHES = ["payments_enabled", "discounts_enabled", "markup_enabled", "trip_fee_enabled", "trip_fee_cents", "payout_hold_max_hours", "pilot_free_plans"] as const;
 adminRouter.put("/settings", h(async (req, res) => {
   const b = parse(z.object({
     payments_enabled: z.boolean().optional(), discounts_enabled: z.boolean().optional(), markup_enabled: z.boolean().optional(),
@@ -342,7 +342,7 @@ adminRouter.put("/settings", h(async (req, res) => {
     gps_max_mph: z.number().int().min(60).max(300).optional(), arrival_max_miles: z.number().min(0.1).max(10).optional(),
     late_cancel_limit: z.number().int().min(1).max(20).optional(), trip_fee_enabled: z.boolean().optional(), trip_fee_cents: z.number().int().min(0).max(50000).optional(),
     price_jump_percent: z.number().int().min(5).max(200).optional(), risk_mode: z.enum(["shadow", "enforce"]).optional(),
-    payout_hold_max_hours: z.number().int().min(1).max(168).optional(), request_help_enabled: z.boolean().optional(),
+    payout_hold_max_hours: z.number().int().min(1).max(168).optional(), request_help_enabled: z.boolean().optional(), pilot_free_plans: z.boolean().optional(),
     risk_weights: z.record(z.enum(Object.keys(RISK_WEIGHTS) as [string, ...string[]]), z.number().int().min(0).max(100)).optional(),
   }).strict(), req.body);
   const role = req.user!.admin_role;
@@ -400,8 +400,9 @@ adminRouter.get("/verification", h(async (_req, res) => {
         'gps_miles_from_base', CASE WHEN ph.lat IS NULL THEN NULL ELSE round((${milesSql("p.lat", "p.lng", "ph.")})::numeric, 1) END) ORDER BY ph.id)
         FROM asset_photos ph WHERE ph.asset_id=a.id), '[]') AS photos
     FROM assets a JOIN providers p ON p.id=a.provider_id WHERE a.status='pending' ORDER BY a.submitted_at LIMIT 100`);
-  const docs = await q(`SELECT p.id, p.name, p.city, p.state, p.usdot, p.insurance_expires_at, p.license_file, p.insurance_file, p.docs_status, p.docs_note
-      FROM providers p WHERE p.docs_status='pending' ORDER BY p.id LIMIT 100`);
+  const docs = (await q(`SELECT p.id, p.name, p.city, p.state, p.usdot, p.categories, p.insurance_expires_at, p.license_file, p.insurance_file,
+      p.garagekeepers_file, p.garagekeepers_expires_at, p.on_hook_file, p.on_hook_expires_at, p.docs_status, p.docs_note
+      FROM providers p WHERE p.docs_status='pending' ORDER BY p.id LIMIT 100`)).map((d) => ({ ...d, required_insurance: requiredInsurance(d.categories) }));
   const mismatches = await q(`SELECT r.id, r.service, r.arrived_at, r.customer_match_note, r.arrival_photo, p.id AS provider_id, p.name AS provider_name, a.title AS asset_title
       FROM requests r JOIN providers p ON p.id=r.accepted_provider_id LEFT JOIN assets a ON a.id=r.arrival_asset_id
      WHERE r.customer_match = false ORDER BY r.arrived_at DESC LIMIT 50`);
@@ -429,6 +430,14 @@ adminRouter.post("/providers/:id/docs", requireAdminRole("operations"), h(async 
   const id = idParam(req.params.id);
   const b = parse(z.object({ decision: z.enum(["approve", "reject"]), note: z.string().trim().max(500).default("") }), req.body);
   if (b.decision === "reject" && b.note.length < 3) throw bad("Tell the provider what to fix.");
+  // Batch 1: approval needs every insurance the business's services require (GL always; Garagekeepers for repair/tires; On-hook for towing).
+  if (b.decision === "approve") {
+    const cur = await one("SELECT categories, insurance_file, garagekeepers_file, on_hook_file FROM providers WHERE id=$1", [id]);
+    if (!cur) throw notFound();
+    const has: Record<string, unknown> = { general_liability: cur.insurance_file, garagekeepers: cur.garagekeepers_file, on_hook: cur.on_hook_file };
+    const missing = requiredInsurance(cur.categories).filter((k) => !has[k]);
+    if (missing.length) throw bad(`Missing insurance: ${missing.join(", ").replace(/_/g, " ")}. Ask the provider to upload it before approving.`);
+  }
   // S5: approving the documents also clears a duplicate-USDOT hold (staff checked which business owns the number).
   const p = await one("UPDATE providers SET docs_status=$2, docs_note=$3, usdot_clash = CASE WHEN $2='approved' THEN false ELSE usdot_clash END WHERE id=$1 RETURNING id", [id, b.decision === "approve" ? "approved" : "rejected", b.note]);
   if (p && b.decision === "approve") await q("UPDATE risk_flags SET status='cleared', decided_by=$2, decided_at=now(), admin_note='Documents approved' WHERE provider_id=$1 AND kind='usdot_clash' AND status='open'", [id, req.user!.id]);

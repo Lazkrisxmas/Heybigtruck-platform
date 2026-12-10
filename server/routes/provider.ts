@@ -7,7 +7,7 @@ import { audit, normalizePhone, requireKind, requireProviderRole } from "../lib/
 import { approx } from "../lib/access.ts";
 import { notifyTaken } from "../lib/dispatch.ts";
 import { toAdmins, toUser } from "../lib/realtime.ts";
-import { BRANDS, BUSINESS_TYPES, SERVICE_IDS } from "../../shared/constants.ts";
+import { BRANDS, BUSINESS_TYPES, requiredInsurance, SERVICE_IDS } from "../../shared/constants.ts";
 import { miles } from "../lib/geo.ts";
 import { etaMinutes } from "../lib/verify.ts";
 import { trustFor } from "../lib/trust.ts";
@@ -51,30 +51,48 @@ const profileSchema = z.object({
   insuranceFile: z.number().int().positive().nullable().optional(),
   usdot: z.string().trim().regex(/^\d{0,8}$/, "USDOT number is digits only").default(""),
   insuranceExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  // Batch 1: insurance by type. insuranceFile above is General liability (every provider).
+  garagekeepersFile: z.number().int().positive().nullable().optional(),
+  garagekeepersExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  onHookFile: z.number().int().positive().nullable().optional(),
+  onHookExpiresAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 providerRouter.put("/business", requireProviderRole("owner"), h(async (req, res) => {
   const b = parse(profileSchema, req.body);
   const plan = await one("SELECT pl.* FROM providers p JOIN plans pl ON pl.tier=p.tier WHERE p.id=$1", [pid(req)]);
-  if (b.categories.length > plan.max_categories) throw bad(`Your ${plan.name} plan covers ${plan.max_categories} categor${plan.max_categories === 1 ? "y" : "ies"}. Upgrade to add more.`);
-  const files = [...b.photos, b.licenseFile, b.insuranceFile].filter((x): x is number => !!x);
+  // Batch 1: during the pilot every provider is on the free plan, with no cap on services or area.
+  const pilot = (await getSettings()).pilot_free_plans;
+  const radiusCap = pilot ? 500 : plan.radius_miles;
+  if (!pilot && b.categories.length > plan.max_categories) throw bad(`Your ${plan.name} plan covers ${plan.max_categories} categor${plan.max_categories === 1 ? "y" : "ies"}. Upgrade to add more.`);
+  const files = [...b.photos, b.licenseFile, b.insuranceFile, b.garagekeepersFile, b.onHookFile].filter((x): x is number => !!x);
   if (files.length) {
     const own = await one<{ n: number }>("SELECT count(DISTINCT id)::int n FROM files WHERE id = ANY($1) AND owner_id IN (SELECT id FROM users WHERE provider_id=$2)", [files, pid(req)]);
     if (own?.n !== new Set(files).size) throw forbidden("You can only attach your own files.");
   }
   await q("UPDATE files SET public=true WHERE id = ANY($1)", [b.photos]);
   // F5: new or changed documents go back to "pending" until HeyBigTruck checks them.
-  const cur = await one("SELECT license_file, insurance_file, usdot, insurance_expires_at::text AS ins FROM providers WHERE id=$1", [pid(req)]);
+  const cur = await one(`SELECT license_file, insurance_file, usdot, insurance_expires_at::text AS ins, garagekeepers_file, garagekeepers_expires_at::text AS gk_exp,
+      on_hook_file, on_hook_expires_at::text AS oh_exp FROM providers WHERE id=$1`, [pid(req)]);
   const docsChanged = (b.licenseFile && b.licenseFile !== cur.license_file) || (b.insuranceFile && b.insuranceFile !== cur.insurance_file)
-    || b.usdot !== cur.usdot || (b.insuranceExpiresAt ?? null) !== (cur.ins ?? null);
-  if (b.insuranceExpiresAt && new Date(b.insuranceExpiresAt) < new Date()) throw bad("That insurance has already expired. Upload your current policy.");
+    || (b.garagekeepersFile && b.garagekeepersFile !== cur.garagekeepers_file) || (b.onHookFile && b.onHookFile !== cur.on_hook_file)
+    || b.usdot !== cur.usdot || (b.insuranceExpiresAt ?? null) !== (cur.ins ?? null)
+    || (b.garagekeepersExpiresAt ?? cur.gk_exp ?? null) !== (cur.gk_exp ?? null) || (b.onHookExpiresAt ?? cur.oh_exp ?? null) !== (cur.oh_exp ?? null);
+  for (const d of [b.insuranceExpiresAt, b.garagekeepersExpiresAt, b.onHookExpiresAt])
+    if (d && new Date(d) < new Date()) throw bad("That insurance has already expired. Upload your current policy.");
+  // Docs go to review only when the licence and every insurance this business needs (by its services) are on file.
+  const need = requiredInsurance(b.categories);
+  const has = { general_liability: b.insuranceFile ?? cur.insurance_file, garagekeepers: b.garagekeepersFile ?? cur.garagekeepers_file, on_hook: b.onHookFile ?? cur.on_hook_file };
+  const docsComplete = !!(b.licenseFile ?? cur.license_file) && need.every((k) => !!has[k]);
   await q(`UPDATE providers SET name=$1,business_type=$2,categories=$3,about=$4,city=$5,state=$6,lat=$7,lng=$8,radius_miles=$9,open_24_7=$10,hours=$11,
       mobile_service=$12,brands=$13,years_in_business=$14,rate_guide=$15,photos=$16,
       license_file=COALESCE($17,license_file), insurance_file=COALESCE($18,insurance_file), usdot=$20, insurance_expires_at=$21,
-      docs_status = CASE WHEN $22 AND COALESCE($17,license_file) IS NOT NULL AND COALESCE($18,insurance_file) IS NOT NULL THEN 'pending' ELSE docs_status END WHERE id=$19`,
-    [b.name, b.businessType, b.categories, b.about, b.city, b.state, b.lat, b.lng, Math.min(b.radiusMiles, plan.radius_miles), b.open247, b.hours,
+      garagekeepers_file=COALESCE($23,garagekeepers_file), garagekeepers_expires_at=COALESCE($24::date,garagekeepers_expires_at),
+      on_hook_file=COALESCE($25,on_hook_file), on_hook_expires_at=COALESCE($26::date,on_hook_expires_at),
+      docs_status = CASE WHEN $22 AND $27 THEN 'pending' ELSE docs_status END WHERE id=$19`,
+    [b.name, b.businessType, b.categories, b.about, b.city, b.state, b.lat, b.lng, Math.min(b.radiusMiles, radiusCap), b.open247, b.hours,
      b.mobileService, b.brands, b.yearsInBusiness, b.rateGuide, b.photos.map((id) => `/api/files/${id}`), b.licenseFile ?? null, b.insuranceFile ?? null, pid(req),
-     b.usdot, b.insuranceExpiresAt ?? null, !!docsChanged]);
+     b.usdot, b.insuranceExpiresAt ?? null, !!docsChanged, b.garagekeepersFile ?? null, b.garagekeepersExpiresAt ?? null, b.onHookFile ?? null, b.onHookExpiresAt ?? null, docsComplete]);
   if (docsChanged) toAdmins("verification", { providerId: pid(req) });
   // S5: the same USDOT number on two businesses sends both to review; neither takes new jobs until HeyBigTruck clears it.
   if (b.usdot && b.usdot !== cur.usdot) {
@@ -87,7 +105,7 @@ providerRouter.put("/business", requireProviderRole("owner"), h(async (req, res)
     }
   }
   await audit(req.user!.id, "provider.profile_update", `provider:${pid(req)}`);
-  res.json({ ok: true, radiusCapped: b.radiusMiles > plan.radius_miles ? plan.radius_miles : null });
+  res.json({ ok: true, radiusCapped: b.radiusMiles > radiusCap ? radiusCap : null, missingInsurance: need.filter((k) => !has[k]) });
 }));
 
 /** Grab-style feed: requests this business was alerted about that are still open. No customer contact details here. */
@@ -300,7 +318,8 @@ providerRouter.post("/jobs/:id/status", h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/** No refunds — this flags the customer for admin review (admin can block the phone number). */
+/** Report a customer (no-show, abuse, fake job). This flags the customer for admin review (admin can block the phone number).
+ *  Money disputes follow the dispute & refund policy (/policy/disputes), handled by HeyBigTruck, not by this report. */
 providerRouter.post("/jobs/:id/report", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
   const b = parse(z.object({ reason: z.string().trim().min(5).max(1000) }), req.body);
@@ -340,11 +359,13 @@ async function linkCheck(requestId: number, customerId: number, providerId: numb
   else if (hit?.ip) await addFlag("shared_ip", { requestId, providerId, detail: "Customer and provider signed in from the same connection" });
 }
 
-/* ----- Plan & billing (card only; Stripe test mode is connected later — no real charges) ----- */
+/* ----- Plan & billing (free during the pilot; Stripe test mode is connected later — no real charges) ----- */
 providerRouter.get("/plans", h(async (_req, res) => res.json(await q("SELECT * FROM plans ORDER BY sort"))));
 
 providerRouter.post("/plan", requireProviderRole("owner"), h(async (req, res) => {
   const { tier } = parse(z.object({ tier: z.enum(["basic", "pro", "premium"]) }), req.body);
+  // Batch 1: no paid plans during the pilot.
+  if ((await getSettings()).pilot_free_plans) throw new HttpError(409, "Plans are free during the pilot. Paid plans aren't available yet.", "pilot_free");
   const p = await one("SELECT tier, categories FROM providers WHERE id=$1", [pid(req)]);
   const plan = await one("SELECT * FROM plans WHERE tier=$1", [tier]);
   const cats = p.categories.slice(0, plan.max_categories);

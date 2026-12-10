@@ -9,11 +9,11 @@ import { trustFor } from "../lib/trust.ts";
 import { alertProviders, createOffers, expiresFor } from "../lib/dispatch.ts";
 import { toAdmins, toProvider, toUser } from "../lib/realtime.ts";
 import { audit } from "../lib/auth.ts";
-import { config } from "../config.ts";
 import { providerDiscountBadges } from "../lib/pricing.ts";
 import { getSettings } from "../lib/settings.ts";
-import { addFlag, enforced, requestRisk, userRisk } from "../lib/risk.ts";
-import { INTAKE_SYMPTOMS, SERVICE_IDS, TRUCK_TYPES } from "../../shared/constants.ts";
+import { addFlag, enforced, userRisk } from "../lib/risk.ts";
+import { payQuote } from "../lib/payQuote.ts";
+import { INTAKE_SYMPTOMS, isLiveService, LIVE_SERVICE_IDS, SERVICE_IDS, TRUCK_TYPES } from "../../shared/constants.ts";
 
 /* ------------------------------ Public: search + profiles ------------------------------ */
 export const publicRouter = Router();
@@ -36,7 +36,10 @@ publicRouter.get("/providers", h(async (req, res) => {
     limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(10000).default(0),
   }), req.query);
   const dist = milesSql("$1", "$2", "p.");
-  const where = ["p.status='approved'", "p.subscription IN ('trial','active')", `${dist} <= $3`];
+  const pilot = (await getSettings()).pilot_free_plans;
+  const where = ["p.status='approved'", `${dist} <= $3`, `p.categories && ARRAY[${LIVE_SERVICE_IDS.map((x) => `'${x}'`).join(",")}]::text[]`];
+  if (!pilot) where.push("p.subscription IN ('trial','active')");
+  if (f.service && !isLiveService(f.service)) { res.json([]); return; }
   const params: unknown[] = [f.lat, f.lng, f.maxMiles];
   if (f.service) { params.push(f.service); where.push(`$${params.length} = ANY(p.categories)`); }
   if (f.open247 === "1") where.push("p.open_24_7");
@@ -45,7 +48,8 @@ publicRouter.get("/providers", h(async (req, res) => {
   if (f.brand) { params.push(f.brand); where.push(`$${params.length} = ANY(p.brands)`); }
   if (f.minRating) { params.push(f.minRating); where.push(`COALESCE(r.avg,0) >= $${params.length}`); }
   const order = {
-    recommended: "pl.sort DESC, rating DESC, distance ASC",   // Premium (Preferred) first, like featured hotels
+    // Batch 1: no paid placement. Verified first, then rating, then distance.
+    recommended: "(p.docs_status='approved') DESC, rating DESC, distance ASC",
     nearest: "distance ASC",
     rating: "rating DESC, review_count DESC",
     reply: "CASE WHEN p.avg_reply_minutes=0 THEN 9999 ELSE p.avg_reply_minutes END ASC",
@@ -56,7 +60,8 @@ publicRouter.get("/providers", h(async (req, res) => {
      WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
   const ids = rows.map((r) => r.id);
   const [badges, trust] = await Promise.all([providerDiscountBadges(ids), trustFor(ids)]);
-  res.json(rows.map((r) => ({ ...r, discount: badges.get(r.id) ?? null, trust: trust.get(r.id) ?? null })));
+  // Batch 1: no paid "Preferred" badge during the pilot (ranking and badges you can't buy).
+  res.json(rows.map((r) => ({ ...r, preferred: pilot ? null : r.preferred, discount: badges.get(r.id) ?? null, trust: trust.get(r.id) ?? null })));
 }));
 
 publicRouter.get("/providers/:id", h(async (req, res) => {
@@ -77,6 +82,7 @@ publicRouter.get("/providers/:id", h(async (req, res) => {
   const assets = await q(`SELECT a.id, a.kind, a.title, a.year, a.make, a.model, a.services, a.verified_at,
         COALESCE((SELECT array_agg(ph.file_id ORDER BY ph.id) FROM asset_photos ph WHERE ph.asset_id=a.id AND ph.duplicate_of IS NULL), '{}') AS photo_ids
       FROM assets a WHERE a.provider_id=$1 AND a.status='approved' ORDER BY a.kind, a.verified_at DESC`, [id]);
+  if ((await getSettings()).pilot_free_plans) p.preferred = null;
   res.json({ ...p, reviews, discount: badges.get(id) ?? null, assets, trust: (await trustFor([id])).get(id) ?? null });
 }));
 
@@ -98,6 +104,9 @@ const newRequest = z.object({
   lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
   address: z.string().trim().max(200).default(""),
   photos: z.array(z.number().int().positive()).max(6).default([]),
+  // Batch 1 fleet fields: the truck from the Truck File, and the fleet's own unit number.
+  customerTruckId: z.number().int().positive().nullable().optional(),
+  unitNumber: z.string().trim().max(20).default(""),
   // F3 guided intake (tap answers, so providers can prepare the right parts and tools).
   intake: z.object({
     symptoms: z.array(z.string().max(40)).max(10).default([]),
@@ -110,6 +119,7 @@ const newRequest = z.object({
 customerRouter.post("/requests", postLimiter, h(async (req, res) => {
   const b = parse(newRequest, req.body);
   if (b.mode === "direct" && !b.providerId) throw bad("Pick a provider.");
+  if (!isLiveService(b.service)) throw new HttpError(400, "Right now HeyBigTruck handles Repair, Towing and Tires.", "service_not_live");
   const bogus = b.intake.symptoms.filter((x) => !INTAKE_SYMPTOMS[b.service]?.includes(x));
   if (bogus.length) throw bad("Pick symptoms from the list.");
   const settings = await getSettings();
@@ -140,16 +150,18 @@ customerRouter.post("/requests", postLimiter, h(async (req, res) => {
     const mine = await one<{ n: number }>("SELECT count(*) n FROM files WHERE id = ANY($1) AND owner_id=$2", [b.photos, req.user!.id]);
     if (mine?.n !== b.photos.length) throw forbidden("You can only attach your own photos.");
   }
+  if (b.customerTruckId && !(await one("SELECT 1 FROM customer_trucks WHERE id=$1 AND user_id=$2", [b.customerTruckId, req.user!.id])))
+    throw forbidden("Pick one of your own trucks.");
   if (b.mode === "direct") {
-    const p = await one("SELECT 1 FROM providers WHERE id=$1 AND status='approved' AND subscription IN ('trial','active')", [b.providerId]);
+    const p = await one(`SELECT 1 FROM providers WHERE id=$1 AND status='approved'${settings.pilot_free_plans ? "" : " AND subscription IN ('trial','active')"}`, [b.providerId]);
     if (!p) throw bad("That provider isn't taking requests right now.");
   }
   const out = await tx(async (c) => {
     const r = await c.query(`INSERT INTO requests(customer_id,mode,target_provider_id,service,truck_type,truck_details,description,urgency,lat,lng,address,photos,expires_at,
-          intake,device_lat,device_lng,location_flag)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+          intake,device_lat,device_lng,location_flag,customer_truck_id,unit_number)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       [req.user!.id, b.mode, b.mode === "direct" ? b.providerId : null, b.service, b.truckType, b.truckDetails, b.description, b.urgency, b.lat, b.lng, b.address, b.photos, expiresFor(b.urgency),
-       b.intake, b.deviceLat ?? null, b.deviceLng ?? null, locationFlag]);
+       b.intake, b.deviceLat ?? null, b.deviceLng ?? null, locationFlag, b.customerTruckId ?? null, b.unitNumber]);
     const row = r.rows[0];
     await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'open',$2,$3)", [row.id, req.user!.id, b.mode === "direct" ? "Sent to one provider" : "Sent to nearby providers"]);
     const offers = await createOffers(c, row);
@@ -254,31 +266,7 @@ customerRouter.post("/requests/:id/quotes/:qid/pay", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
   const qid = parse(z.coerce.number().int().positive(), req.params.qid);
   const b = parse(z.object({ expectedTotalCents: z.number().int().min(0) }), req.body);
-  if (!(await getSettings()).payments_enabled) throw new HttpError(409, "In-app payments are turned off right now. Settle the price with the provider.", "payments_off");
-  if (!config.demoMode) throw new HttpError(503, "Card payments aren't connected yet.", "payments_off");
-  const out = await tx(async (c) => {
-    const r = await c.query(`SELECT qt.* FROM requests r JOIN quotes qt ON qt.request_id=r.id
-        WHERE r.id=$1 AND r.customer_id=$2 AND qt.id=$3 AND r.status IN ('accepted','on_the_way','in_progress') FOR UPDATE OF qt`, [id, req.user!.id, qid]);
-    const qt = r.rows[0];
-    if (!qt) throw notFound("Quote not found.");
-    if (qt.status !== "sent") throw conflict(qt.status === "paid" ? "This quote is already paid." : "This quote was replaced. Please review the new one.");
-    if (qt.total_cents !== b.expectedTotalCents) throw conflict("The price changed. Please review the quote again.");
-    await c.query("UPDATE quotes SET status='paid', decided_at=now() WHERE id=$1", [qid]);
-    await c.query(`INSERT INTO payments(request_id,quote_id,customer_id,provider_id,total_cents,provider_payout_cents,platform_cents,discount_cents,card_brand,card_last4,simulated)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Test card','4242',true)`,
-      [id, qid, req.user!.id, qt.provider_id, qt.total_cents, qt.provider_payout_cents, qt.platform_cents, qt.discount_cents]);
-    await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'paid',$2,$3)", [id, req.user!.id, `Paid $${(qt.total_cents / 100).toFixed(2)} in the app`]);
-    return qt;
-  });
-  await audit(req.user!.id, "payment.paid", `request:${id}`, { quoteId: qid, total: out.total_cents, simulated: true });
-  // S10: high-risk job (enforce mode) -> the customer's payment goes through, the provider's payout waits for a review.
-  const risk = (await requestRisk([id])).get(id);
-  if (await enforced(risk, "hold")) {
-    await q("UPDATE payments SET payout_hold=true, hold_reason=$2 WHERE request_id=$1", [id, ("Risk " + risk!.score + ": " + risk!.flags.map((f) => f.label).join("; ")).slice(0, 300)]);
-    toAdmins("risk", { requestId: id });
-  }
-  toProvider(out.provider_id, "request", { requestId: id });
-  toAdmins("request", { requestId: id });
+  await payQuote({ requestId: id, quoteId: qid, customerId: req.user!.id, actorId: req.user!.id, expectedTotalCents: b.expectedTotalCents });
   res.json({ ok: true });
 }));
 
@@ -323,8 +311,10 @@ customerRouter.post("/requests/:id/review", h(async (req, res) => {
 }));
 
 customerRouter.patch("/me", h(async (req, res) => {
-  const b = parse(z.object({ name: z.string().trim().min(2).max(80), company: z.string().trim().max(80).default("") }), req.body);
-  await q("UPDATE users SET name=$1, company=$2 WHERE id=$3", [b.name, b.company, req.user!.id]);
+  const b = parse(z.object({ name: z.string().trim().min(2).max(80), company: z.string().trim().max(80).default(""),
+    dispatcherName: z.string().trim().max(80).optional(), dispatcherContact: z.string().trim().max(120).optional() }), req.body);
+  await q("UPDATE users SET name=$1, company=$2, dispatcher_name=COALESCE($4,dispatcher_name), dispatcher_contact=COALESCE($5,dispatcher_contact) WHERE id=$3",
+    [b.name, b.company, req.user!.id, b.dispatcherName ?? null, b.dispatcherContact ?? null]);
   toUser(req.user!.id, "me", {});
   res.json({ ok: true });
 }));
@@ -375,12 +365,14 @@ customerRouter.delete("/favorites/:pid", h(async (req, res) => {
 /** Receipt for a job paid in the app (the record that only exists when you pay in the app). */
 customerRouter.get("/requests/:id/receipt", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
-  const r = await one(`SELECT r.id, r.service, r.truck_type, r.truck_details, r.address, r.created_at, r.completed_at, r.status, r.prep_items,
+  const r = await one(`SELECT r.id, r.service, r.truck_type, r.truck_details, r.unit_number, r.address, r.created_at, r.completed_at, r.status, r.prep_items,
         p.name AS provider_name, p.city AS provider_city, p.state AS provider_state, u.name AS customer_name, u.company AS customer_company
       FROM requests r JOIN users u ON u.id=r.customer_id LEFT JOIN providers p ON p.id=r.accepted_provider_id WHERE r.id=$1 AND r.customer_id=$2`, [id, req.user!.id]);
   if (!r) throw notFound("Request not found.");
-  const payment = await one("SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, created_at, quote_id FROM payments WHERE request_id=$1", [id]);
+  const payment = await one("SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, created_at, quote_id, payer_name, (pay_link_id IS NOT NULL) AS paid_by_link FROM payments WHERE request_id=$1", [id]);
   if (!payment) throw notFound("No in-app payment for this job, so there's no receipt.");
+  // Batch 1 fleet field: first quote vs. what was paid, so a fleet can see price changes at a glance.
+  const first = await one("SELECT quote_cents, total_cents FROM quotes WHERE request_id=$1 ORDER BY created_at, id LIMIT 1", [id]);
   const quote = await one("SELECT quote_cents, markup_percent, markup_cents, fee_cents, discount_cents, discounts, total_cents, note FROM quotes WHERE id=$1", [payment.quote_id]);
-  res.json({ ...r, payment, quote, receipt_no: `HBT-${String(payment.id).padStart(6, "0")}` });
+  res.json({ ...r, payment, quote, first_quote_total_cents: first?.total_cents ?? null, receipt_no: `HBT-${String(payment.id).padStart(6, "0")}` });
 }));

@@ -594,6 +594,9 @@ async function chameleon(ctx: Ctx) {
   const both = await q("SELECT usdot_clash FROM providers WHERE id = ANY($1)", [[real.id, clone.id]]);
   check(ctx, "Cloned USDOT number", "A second business enters a USDOT number another business already uses", "Both go to review; neither takes new jobs until staff clear it",
     `${st(set)}, accept ${st(blocked)}, held: ${both.filter((b) => b.usdot_clash).length} of 2`, set.status === 200 && blocked.status === 403 && blocked.json?.code === "usdot_review" && both.every((b) => b.usdot_clash));
+  // Batch 1: approval needs the insurance the services require (GL, Garagekeepers for repair, On-hook for towing). Lab placeholder file.
+  const doc = await one("INSERT INTO files(owner_id,stored_name,mime,size) VALUES ($1,'lab-insurance','application/pdf',1000) RETURNING id", [real.owner.id]);
+  await q("UPDATE providers SET license_file=$1, insurance_file=$1, garagekeepers_file=$1, on_hook_file=$1 WHERE id=$2", [doc.id, real.id]);
   await ops.c.post(`/api/admin/providers/${real.id}/docs`, { decision: "approve", note: "LAB: checked FMCSA, real owner" });
   const okAgain = await real.owner.c.post(`/api/provider/offers/${r.json?.id}/accept`);
   check(ctx, "The real owner is cleared fast", "Staff approve the real carrier's documents", "Real carrier can take jobs again; the clone stays held", `real ${st(okAgain)}`, okAgain.status === 200);

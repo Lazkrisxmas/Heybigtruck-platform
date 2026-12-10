@@ -37,10 +37,16 @@ export function Verification() {
     </div>)}</div>}
 
     <h2>Business documents waiting ({data?.docs?.length ?? 0})</h2>
-    {!data?.docs?.length ? <Empty icon="📄" title="Nothing waiting" /> : <div className="table-wrap"><table className="table"><thead><tr><th>Business</th><th>USDOT</th><th>Insurance until</th><th>Files</th><th></th></tr></thead><tbody>
+    {!data?.docs?.length ? <Empty icon="📄" title="Nothing waiting" /> : <div className="table-wrap"><table className="table"><thead><tr><th>Business</th><th>USDOT</th><th>GL insurance until</th><th>Files</th><th></th></tr></thead><tbody>
       {data.docs.map((p: any) => <tr key={p.id}><td><Link to={`/providers/${p.id}`}>{p.name}</Link><div className="tiny muted">{p.city}, {p.state}</div></td>
         <td>{p.usdot || "—"}</td><td>{p.insurance_expires_at ? new Date(p.insurance_expires_at).toLocaleDateString() : "—"}</td>
-        <td className="small">{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank" rel="noreferrer">License</a> : "—"} · {p.insurance_file ? <a href={`/api/files/${p.insurance_file}`} target="_blank" rel="noreferrer">Insurance</a> : "—"}</td>
+        <td className="small">{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank" rel="noreferrer">License</a> : "License missing"}
+          {(p.required_insurance ?? ["general_liability"]).map((k: string) => {
+            const file = ({ general_liability: p.insurance_file, garagekeepers: p.garagekeepers_file, on_hook: p.on_hook_file } as any)[k];
+            const exp = ({ general_liability: p.insurance_expires_at, garagekeepers: p.garagekeepers_expires_at, on_hook: p.on_hook_expires_at } as any)[k];
+            const label = ({ general_liability: "General liability", garagekeepers: "Garagekeepers", on_hook: "On-hook" } as any)[k];
+            return <div key={k}>{file ? <a href={`/api/files/${file}`} target="_blank" rel="noreferrer">{label}</a> : <span style={{ color: "var(--bad)" }}>{label} missing</span>}{exp ? <span className="tiny muted"> · until {new Date(exp).toLocaleDateString()}</span> : null}</div>;
+          })}</td>
         <td>{ops && <div className="row wrap"><input style={{ width: 180 }} placeholder="Note" aria-label="Note" value={notes[`d${p.id}`] ?? ""} onChange={(e) => setNotes({ ...notes, [`d${p.id}`]: e.target.value })} />
           <Action className="btn-good btn-sm" run={decide(`/admin/providers/${p.id}/docs`, `d${p.id}`, "approve")}>Approve</Action>
           <Action className="btn-bad btn-sm" run={decide(`/admin/providers/${p.id}/docs`, `d${p.id}`, "reject")}>Send back</Action></div>}</td></tr>)}</tbody></table></div>}

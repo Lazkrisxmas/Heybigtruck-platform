@@ -140,7 +140,7 @@ export function PriceBreakdown({ b, view }: { b: any; view: "customer" | "provid
 
 /** Shown wherever a job price is discussed: the anti-bypass disclaimer (V5 wording, short form). */
 export function PaidInAppNote() {
-  return <p className="tiny muted" style={{ marginTop: ".4rem" }}>🔒 Pay in the HeyBigTruck app to get app discounts, a receipt, and your job record. Payments made outside the app are not protected.</p>;
+  return <p className="tiny muted" style={{ marginTop: ".4rem" }}>🔒 Protected payment: pay in the HeyBigTruck app to get app discounts, a receipt, your job record and our <a href="/policy/disputes">dispute & refund policy</a>. Payments made outside the app are not protected.</p>;
 }
 
 /** S2: links in chat are shown as plain, greyed text (never clickable) unless they point at heybigtruck.com. */

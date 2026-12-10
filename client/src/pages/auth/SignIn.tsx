@@ -4,7 +4,7 @@ import { api, post } from "../../api";
 import { useAuth } from "../../auth";
 import { ErrorBox, Wordmark } from "../../components/ui";
 import { brand } from "../../../../shared/brand";
-import { BUSINESS_TYPES } from "../../../../shared/constants";
+import { LIVE_BUSINESS_TYPES } from "../../../../shared/constants";
 
 interface Challenge { challenge: string; demoCode?: string; sentTo: string }
 
@@ -137,7 +137,7 @@ export function SignIn() {
 export function ProviderSignup() {
   const { refresh } = useAuth();
   const nav = useNavigate();
-  const [f, setF] = useState({ businessName: "", businessType: BUSINESS_TYPES[0] as string, name: "", email: "", phone: "", password: "" });
+  const [f, setF] = useState({ businessName: "", businessType: LIVE_BUSINESS_TYPES[0] as string, name: "", email: "", phone: "", password: "" });
   const [ch, setCh] = useState<Challenge | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -153,7 +153,7 @@ export function ProviderSignup() {
       try { setCh(await post("/auth/provider/signup", f)); } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
     }}>
       <div className="field"><label htmlFor="bn">Business name</label><input id="bn" value={f.businessName} onChange={set("businessName")} required minLength={2} /></div>
-      <div className="field"><label htmlFor="bt">Business type</label><select id="bt" value={f.businessType} onChange={set("businessType")}>{BUSINESS_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+      <div className="field"><label htmlFor="bt">Business type</label><select id="bt" value={f.businessType} onChange={set("businessType")}>{LIVE_BUSINESS_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
       <div className="field"><label htmlFor="yn">Your name</label><input id="yn" autoComplete="name" value={f.name} onChange={set("name")} required /></div>
       <div className="field"><label htmlFor="em">Work email</label><input id="em" type="email" autoComplete="email" value={f.email} onChange={set("email")} required /></div>
       <div className="field"><label htmlFor="ph">Mobile number (US)</label><input id="ph" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} required /></div>

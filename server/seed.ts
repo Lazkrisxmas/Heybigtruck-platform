@@ -240,6 +240,9 @@ export async function seed() {
     // F5-F7 demo data: verified documents, verified trucks with live-capture photos, a review queue, arrival checks, chat flags.
     await c.query(`UPDATE providers SET docs_status='approved', usdot=(1000000 + id * 7919)::text, insurance_expires_at = current_date + 200 + id
         WHERE license_file IS NOT NULL AND insurance_file IS NOT NULL`);
+    // Batch 1: verified demo providers also carry the insurance their services need (demo copies of the GL file).
+    await c.query(`UPDATE providers SET garagekeepers_file=insurance_file, garagekeepers_expires_at=insurance_expires_at,
+        on_hook_file=insurance_file, on_hook_expires_at=insurance_expires_at WHERE docs_status='approved'`);
     const COLORS: [number, number, number][] = [[200, 40, 30], [20, 70, 160], [30, 120, 60], [230, 150, 20], [60, 60, 70], [240, 240, 240]];
     const savePhoto = async (ownerId: number, png: Buffer) => {
       const stored = "demo-" + crypto.randomBytes(8).toString("hex");
