@@ -50,23 +50,3 @@ export function PayPage() {
   </div></div>;
 }
 
-/**
- * D2 Dispute & Refund Policy (replaces "no refunds"). PILOT DRAFT: have a lawyer review before launch.
- * Spanish for the policy text is not included yet; the headings switch language.
- */
-export function DisputePolicy() {
-  return <div className="page" style={{ maxWidth: 720 }}>
-    <h1>{t("Dispute & Refund Policy")}</h1>
-    <p className="small muted">Pilot draft · applies to jobs paid with Protected Payment in the HeyBigTruck app.</p>
-    <div className="card stack small">
-      <div><b>1. Protected Payment.</b> When you approve a quote and pay through HeyBigTruck (card, Apple Pay, Google Pay, bank transfer, fleet money code, or a split), your payment is covered by this policy. Payments made outside the app are not covered.</div>
-      <div><b>2. Open a dispute within {DISPUTE_WINDOW_DAYS} days.</b> On the job page, tap "Open a dispute", pick what went wrong and tell us what happened. A dispatcher who paid by link can ask the driver to open it, or contact support with the receipt number.</div>
-      <div><b>3. What we cover.</b> Work not done; a charge above the quote you approved; a provider who didn't show up; the same problem coming back within 7 days; a double charge.</div>
-      <div><b>4. What we don't cover.</b> Payments or extra work agreed outside the app; work done as quoted that you no longer want; problems unrelated to the job.</div>
-      <div><b>5. While we review.</b> The provider's payout for that job waits. We look at the chat, photos, arrival check and GPS, and the quote history, and we ask the provider for their side.</div>
-      <div><b>6. Decision within 5 business days.</b> Full refund, partial refund, or no refund, with the reason. Both sides see it in the app.</div>
-      <div><b>7. Your bank.</b> You can always contact your card issuer or bank. Please open a dispute with us first: it is usually faster.</div>
-      <div><b>8. Provider fees.</b> During the pilot providers pay no monthly fee. If monthly plans return, plan fees are not refundable except where the law requires.</div>
-    </div>
-  </div>;
-}

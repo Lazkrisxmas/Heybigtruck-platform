@@ -1,7 +1,11 @@
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, useState, type ReactNode } from "react";
 import { InstallPrompt } from "./components/InstallPrompt";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
+import "@fontsource/montserrat/400.css";
+import "@fontsource/montserrat/600.css";
+import "@fontsource/montserrat/700.css";
+import "@fontsource/montserrat/800.css";
 import "./styles.css";
 import { brand } from "../../shared/brand";
 import { AuthProvider, useAuth } from "./auth";
@@ -12,17 +16,20 @@ import { ProviderSignup, SignIn } from "./pages/auth/SignIn";
 import { CustomerHome, MyRequests, NewRequest, ProviderProfile, Receipt, RequestDetail, Search } from "./pages/customer/Customer";
 import { BusinessProfile, Fleet, JobDetail, MyReviews, PlanBilling, ProviderHome, ProviderJobs, ProviderRequests, Team } from "./pages/provider/Provider";
 import * as A from "./pages/admin/Admin";
+import { FairPrice, SafeSpot, TowBillCheck, TruckDetail, Trucks } from "./pages/customer/FreeTools";
+import { FreeTier } from "./pages/admin/FreeTier";
 import * as Pricing from "./pages/admin/Pricing";
 import * as Trust from "./pages/admin/Trust";
 import { api, post } from "./api";
+const api_delete = (path: string, body: unknown) => api(path, { method: "DELETE", body });
+import { DisputePolicy, PolicyLinks, PrivacyPolicy, TermsPage } from "./pages/public/PublicPages";
 import { t } from "./i18n";
-import { DisputePolicy, LangSwitch, PayPage } from "./pages/public/Public";
-import { useState } from "react";
+import { LangSwitch, PayPage } from "./pages/public/Public";
 
 // Brand colors -> CSS variables (one file to rebrand: shared/brand.ts)
 const c = brand.colors;
 Object.entries({ "--accent": c.accent, "--accent-text": c.accentText, "--ink": c.ink, "--muted": c.muted, "--line": c.line, "--surface": c.surface, "--bg": c.background,
-  "--good": c.good, "--bad": c.bad, "--warn": c.warn, "--preferred": c.preferred, "--link": c.preferred }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
+  "--good": c.good, "--bad": c.bad, "--warn": c.warn, "--preferred": c.preferred, "--link": c.link }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
 
 function DemoStrip() {
   const { config } = useAuth();
@@ -76,7 +83,35 @@ function Account() {
       <button className="btn-link" onClick={signOut}>{t("Sign out")}</button>
       <Link className="btn-link small" to="/policy/disputes">{t("Dispute & Refund Policy")}</Link>
     </div>
-    <p className="tiny muted center" style={{ marginTop: "1.5rem" }}>{brand.name} · {brand.domain} · Help: {brand.supportEmail}</p>
+    <PrivacyControls />
+    <p className="tiny muted center" style={{ marginTop: "1.5rem" }}>{brand.honesty}<br />{brand.name} · {brand.domain} · Help: {brand.supportEmail}</p>
+    <PolicyLinks />
+  </div>;
+}
+
+/** L4: download or delete my data. Customers do it themselves; business accounts send a request to staff. */
+function PrivacyControls() {
+  const { me } = useAuth();
+  const [confirming, setConfirming] = useState(false);
+  const [typed, setTyped] = useState("");
+  if (!me || me.kind === "admin") return null;
+  return <div className="card stack" style={{ marginTop: "1rem" }}>
+    <h3 style={{ margin: 0 }}>Your data</h3>
+    {me.kind === "customer" ? <>
+      <a className="btn" href="/api/customer/my-data" download>⬇️ Download my data</a>
+      {!confirming ? <button className="btn-link" style={{ color: "var(--bad)" }} onClick={() => setConfirming(true)}>Delete my account</button>
+        : <div className="stack">
+          <div className="small">This removes your name, phone, trucks and saved contacts, and signs you out. Job and payment records stay without your name, as tax and dispute rules require. This can't be undone.</div>
+          <input aria-label="Type DELETE to confirm" placeholder="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <Action className="btn-bad" disabled={typed !== "DELETE"} run={async () => { await api_delete("/customer/me", { confirm: "DELETE" }); location.href = "/signin"; }}>Delete my account</Action>
+        </div>}
+    </> : <>
+      <div className="small muted">Business accounts have jobs, payouts and tax records, so a person at HeyBigTruck handles these requests.</div>
+      <div className="row wrap">
+        <Action className="btn btn-sm" run={async () => { await post("/provider/data-request", { kind: "access" }); toast("Request sent. Support will contact you."); }}>Request a copy of my data</Action>
+        <Action className="btn btn-sm btn-bad" confirm="Ask HeyBigTruck to delete your business account?" run={async () => { await post("/provider/data-request", { kind: "delete" }); toast("Request sent. Support will contact you."); }}>Request account deletion</Action>
+      </div>
+    </>}
   </div>;
 }
 
@@ -123,6 +158,11 @@ function CustomerApp() {
       <Route path="/requests" element={<MyRequests />} />
       <Route path="/requests/:id" element={<RequestDetail />} />
       <Route path="/requests/:id/receipt" element={<Receipt />} />
+      <Route path="/trucks" element={<Trucks />} />
+      <Route path="/trucks/:id" element={<TruckDetail />} />
+      <Route path="/tow-bill" element={<TowBillCheck />} />
+      <Route path="/fair-price" element={<FairPrice />} />
+      <Route path="/safe-spot" element={<SafeSpot />} />
       <Route path="/messages" element={<Threads base="/requests" />} />
       <Route path="/account" element={<Account />} />
       <Route path="/policy/disputes" element={<DisputePolicy />} />
@@ -153,13 +193,13 @@ function ProviderApp() {
   </Shell>;
 }
 
-const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"],
+const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"], ["/admin/free-tier", "Free tier"],
   ["/admin/reports", "Reports"], ["/admin/disputes", "Disputes"], ["/admin/reviews", "Reviews"], ["/admin/plans", "Plans & pricing"], ["/admin/discounts", "Discounts"], ["/admin/markup", "Markup & fees"], ["/admin/payments", "Payments"], ["/admin/texts", "Texts sent"], ["/admin/staff", "Staff & roles"], ["/admin/audit", "Audit log"], ["/admin/lab", "Attack lab"], ["/admin/settings", "Settings"]];
 
 function AdminApp() {
   const { me, signOut } = useAuth();
   return <div className="admin">
-    <aside className="sidenav"><div className="wordmark">Hey<b style={{ color: brand.colors.accent }}>Big</b>Truck <span className="badge" style={{ marginLeft: 4 }}>Admin</span></div>
+    <aside className="sidenav"><div className="wordmark"><img className="logo-dark" src={brand.logo.onDark} alt="HeyBigTruck" /><span className="badge">Admin</span></div>
       {ADMIN_NAV.map(([to, l]) => <NavLink key={to} to={to} end={to === "/admin"}>{l}</NavLink>)}
       <div className="small" style={{ padding: "1rem .75rem", color: "#94A3B8" }}>{me?.name} · {me?.admin_role}<br /><button className="btn-link" style={{ color: "#fff" }} onClick={signOut}>Sign out</button></div></aside>
     <div className="admin-main">
@@ -170,6 +210,7 @@ function AdminApp() {
         <Route path="/admin/requests/:id" element={<A.RequestAdmin />} />
         <Route path="/admin/providers" element={<A.Providers />} />
         <Route path="/admin/customers" element={<A.Customers />} />
+        <Route path="/admin/free-tier" element={<FreeTier />} />
         <Route path="/admin/reports" element={<A.Reports />} />
         <Route path="/admin/reviews" element={<A.Reviews />} />
         <Route path="/admin/plans" element={<A.Plans />} />
@@ -201,14 +242,27 @@ function Root() {
   return <div className={config.demoMode ? "demo-on" : ""}>
     <DemoStrip />
     <InstallPrompt />
+    {/* Public pages that work with or without an account (policies). The pay link is handled above. */}
+    <Routes>
+      <Route path="/policy/disputes" element={<DisputePolicy />} />
+      <Route path="/policy/privacy" element={<PrivacyPolicy />} />
+      <Route path="/policy/terms" element={<TermsPage />} />
+      <Route path="*" element={<SignedInOrOut />} />
+    </Routes>
+    <Toaster />
+  </div>;
+}
+
+function SignedInOrOut() {
+  const { me } = useAuth();
+  return <>
     {!me ? <Routes>
       <Route path="/signin" element={<SignIn />} />
       <Route path="/join" element={<ProviderSignup />} />
       <Route path="/policy/disputes" element={<div className="auth-wrap" style={{ alignItems: "flex-start" }}><DisputePolicy /></div>} />
       <Route path="*" element={<Navigate to="/signin" />} />
     </Routes> : me.kind === "customer" ? <CustomerApp /> : me.kind === "provider" ? <ProviderApp /> : <AdminApp />}
-    <Toaster />
-  </div>;
+  </>;
 }
 
 createRoot(document.getElementById("root")!).render(<StrictMode><BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><AuthProvider><Root /></AuthProvider></BrowserRouter></StrictMode>);

@@ -11,10 +11,11 @@ import { textDispatcher, textUrgentAlerts } from "../lib/sms.ts";
 import crypto from "node:crypto";
 import { toAdmins, toProvider, toUser } from "../lib/realtime.ts";
 import { audit } from "../lib/auth.ts";
-import { config } from "../config.ts";
 import { providerDiscountBadges } from "../lib/pricing.ts";
 import { getSettings } from "../lib/settings.ts";
 import { addFlag, enforced, requestRisk, userRisk } from "../lib/risk.ts";
+import { deleteCustomer } from "../lib/privacy.ts";
+import { config } from "../config.ts";
 import { INTAKE_SYMPTOMS, SERVICE_IDS, TRUCK_TYPES, PILOT_SERVICE_IDS, VIN_RE, DISPUTE_REASONS, DISPUTE_WINDOW_DAYS } from "../../shared/constants.ts";
 import { assertPaymentsOpen, payBody, recordPayment } from "../lib/payments.ts";
 
@@ -39,7 +40,10 @@ publicRouter.get("/providers", h(async (req, res) => {
     limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).max(10000).default(0),
   }), req.query);
   const dist = milesSql("$1", "$2", "p.");
-  const where = ["p.status='approved'", "p.subscription IN ('trial','active')", `${dist} <= $3`];
+  // D1 pilot: with subscriptions off, every approved business shows (no paid plan needed) and no paid badge shows.
+  const pilot = !(await getSettings()).subscriptions_enabled;
+  const where = ["p.status='approved'", `${dist} <= $3`];
+  if (!pilot) where.push("p.subscription IN ('trial','active')");
   const params: unknown[] = [f.lat, f.lng, f.maxMiles];
   if (f.service) { params.push(f.service); where.push(`$${params.length} = ANY(p.categories)`); }
   // D3 pilot: only Repair / Tires / Towing businesses show while the extra services switch is off.
@@ -53,7 +57,8 @@ publicRouter.get("/providers", h(async (req, res) => {
   if (f.brand) { params.push(f.brand); where.push(`$${params.length} = ANY(p.brands)`); }
   if (f.minRating) { params.push(f.minRating); where.push(`COALESCE(r.avg,0) >= $${params.length}`); }
   const order = {
-    recommended: "pl.sort DESC, rating DESC, distance ASC",   // Premium (Preferred) first, like featured hotels
+    // Batch 1: no paid placement. Verified first, then rating, then distance.
+    recommended: "(p.docs_status='approved') DESC, rating DESC, distance ASC",
     nearest: "distance ASC",
     rating: "rating DESC, review_count DESC",
     reply: "CASE WHEN p.avg_reply_minutes=0 THEN 9999 ELSE p.avg_reply_minutes END ASC",
@@ -64,7 +69,8 @@ publicRouter.get("/providers", h(async (req, res) => {
      WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
   const ids = rows.map((r) => r.id);
   const [badges, trust] = await Promise.all([providerDiscountBadges(ids), trustFor(ids)]);
-  res.json(rows.map((r) => ({ ...r, discount: badges.get(r.id) ?? null, trust: trust.get(r.id) ?? null })));
+  // Batch 1: no paid "Preferred" badge during the pilot (ranking and badges you can't buy).
+  res.json(rows.map((r) => ({ ...r, preferred: pilot ? null : r.preferred, discount: badges.get(r.id) ?? null, trust: trust.get(r.id) ?? null })));
 }));
 
 publicRouter.get("/providers/:id", h(async (req, res) => {
@@ -85,6 +91,7 @@ publicRouter.get("/providers/:id", h(async (req, res) => {
   const assets = await q(`SELECT a.id, a.kind, a.title, a.year, a.make, a.model, a.services, a.verified_at,
         COALESCE((SELECT array_agg(ph.file_id ORDER BY ph.id) FROM asset_photos ph WHERE ph.asset_id=a.id AND ph.duplicate_of IS NULL), '{}') AS photo_ids
       FROM assets a WHERE a.provider_id=$1 AND a.status='approved' ORDER BY a.kind, a.verified_at DESC`, [id]);
+  if (!(await getSettings()).subscriptions_enabled) p.preferred = null;
   res.json({ ...p, reviews, discount: badges.get(id) ?? null, assets, trust: (await trustFor([id])).get(id) ?? null });
 }));
 
@@ -109,6 +116,8 @@ const newRequest = z.object({
   lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
   address: z.string().trim().max(200).default(""),
   photos: z.array(z.number().int().positive()).max(6).default([]),
+  // Batch 1 fleet fields: the truck from the Truck File, and the fleet's own unit number.
+  customerTruckId: z.number().int().positive().nullable().optional(),
   // F3 guided intake (tap answers, so providers can prepare the right parts and tools).
   intake: z.object({
     symptoms: z.array(z.string().max(40)).max(10).default([]),
@@ -126,6 +135,8 @@ customerRouter.post("/requests", postLimiter, h(async (req, res) => {
   const bogus = b.intake.symptoms.filter((x) => !INTAKE_SYMPTOMS[b.service]?.includes(x));
   if (bogus.length) throw bad("Pick symptoms from the list.");
   const settings = await getSettings();
+  // D6: free tier only (help switched off until the launch gates are met).
+  if (!settings.request_help_enabled) throw new HttpError(403, "Request help isn't open in your area yet. We've noted your request and will text you when it opens.", "help_off");
   // S10: a very high risk score (enforce mode) stops NEW requests only; anything under way continues.
   if (await enforced((await userRisk([req.user!.id])).get(req.user!.id), "block"))
     throw new HttpError(403, "Your account is under review by HeyBigTruck. Call support if you're stuck on the road.", "risk_block");
@@ -151,16 +162,18 @@ customerRouter.post("/requests", postLimiter, h(async (req, res) => {
     const mine = await one<{ n: number }>("SELECT count(*) n FROM files WHERE id = ANY($1) AND owner_id=$2", [b.photos, req.user!.id]);
     if (mine?.n !== b.photos.length) throw forbidden("You can only attach your own photos.");
   }
+  if (b.customerTruckId && !(await one("SELECT 1 FROM customer_trucks WHERE id=$1 AND user_id=$2", [b.customerTruckId, req.user!.id])))
+    throw forbidden("Pick one of your own trucks.");
   if (b.mode === "direct") {
-    const p = await one("SELECT 1 FROM providers WHERE id=$1 AND status='approved' AND subscription IN ('trial','active')", [b.providerId]);
+    const p = await one(`SELECT 1 FROM providers WHERE id=$1 AND status='approved'${!settings.subscriptions_enabled ? "" : " AND subscription IN ('trial','active')"}`, [b.providerId]);
     if (!p) throw bad("That provider isn't taking requests right now.");
   }
   const out = await tx(async (c) => {
     const r = await c.query(`INSERT INTO requests(customer_id,mode,target_provider_id,service,truck_type,truck_details,description,urgency,lat,lng,address,photos,expires_at,
-          intake,device_lat,device_lng,location_flag,vin,unit_number)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+          intake,device_lat,device_lng,location_flag,customer_truck_id,vin,unit_number)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
       [req.user!.id, b.mode, b.mode === "direct" ? b.providerId : null, b.service, b.truckType, b.truckDetails, b.description, b.urgency, b.lat, b.lng, b.address, b.photos, expiresFor(b.urgency),
-       b.intake, b.deviceLat ?? null, b.deviceLng ?? null, locationFlag, b.vin, b.unitNumber]);
+       b.intake, b.deviceLat ?? null, b.deviceLng ?? null, locationFlag, b.customerTruckId ?? null, b.vin, b.unitNumber]);
     const row = r.rows[0];
     await c.query("INSERT INTO request_events(request_id,status,actor_id,note) VALUES ($1,'open',$2,$3)", [row.id, req.user!.id, b.mode === "direct" ? "Sent to one provider" : "Sent to nearby providers"]);
     const offers = await createOffers(c, row);
@@ -344,6 +357,36 @@ customerRouter.patch("/me", h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/** L4: a copy of my data (what we hold about this customer), as a download. */
+customerRouter.get("/my-data", h(async (req, res) => {
+  const id = req.user!.id;
+  const [profile, trucks, requests, payments, disputes] = await Promise.all([
+    one(`SELECT name, phone, email, company, zip, locale, fleet_size, repair_spend, dispatcher_name, dispatcher_phone, dispatcher_email, data_consent_at, sms_consent_at, sms_alerts_consent_at, created_at
+      FROM users WHERE id=$1`, [id]),
+    q("SELECT nickname, truck_type, year, make, model, vin, miles_per_year, created_at FROM customer_trucks WHERE user_id=$1 ORDER BY id", [id]),
+    q(`SELECT id, service, truck_type, truck_details, vin, unit_number, description, urgency, status, lat, lng, address, device_lat, device_lng, created_at, completed_at
+      FROM requests WHERE customer_id=$1 ORDER BY id`, [id]),
+    q("SELECT request_id, total_cents, method, card_brand, card_last4, payer, payer_name, refunded_cents, created_at FROM payments WHERE customer_id=$1 ORDER BY id", [id]),
+    q("SELECT request_id, reason, details, status, refund_cents, decision_note, created_at, decided_at FROM disputes WHERE opened_by=$1 ORDER BY id", [id]),
+  ]);
+  await audit(id, "privacy.export", `user:${id}`);
+  res.setHeader("Content-Disposition", 'attachment; filename="heybigtruck-my-data.json"');
+  res.json({ exported_at: new Date().toISOString(), profile, trucks, requests, payments, disputes,
+    note: "Chat messages and photos for each job are in the app. Ask support for a full copy." });
+}));
+
+/** L4: delete my account. Jobs under way must be finished or cancelled first. */
+customerRouter.delete("/me", h(async (req, res) => {
+  const { confirm } = parse(z.object({ confirm: z.literal("DELETE") }), req.body ?? {});
+  void confirm;
+  const busy = await one("SELECT 1 FROM requests WHERE customer_id=$1 AND status IN ('open','accepted','on_the_way','in_progress') LIMIT 1", [req.user!.id]);
+  if (busy) throw conflict("Finish or cancel your active requests first, then delete your account.");
+  await deleteCustomer(req.user!.id, req.user!.id);
+  await audit(req.user!.id, "privacy.delete_account", `user:${req.user!.id}`);
+  res.clearCookie("hbt_sid", { path: "/" });
+  res.json({ ok: true });
+}));
+
 /** F6: "Does the truck that arrived match the profile?" One answer per job. "No" goes straight to the admin review queue. */
 customerRouter.post("/requests/:id/arrival-check", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
@@ -418,7 +461,9 @@ export async function receiptFor(id: number, customerId: number) {
       FROM payments WHERE request_id=$1`, [id]);
   if (!payment) return null;
   const quote = await one("SELECT quote_cents, markup_percent, markup_cents, fee_cents, discount_cents, discounts, total_cents, note FROM quotes WHERE id=$1", [payment.quote_id]);
-  return { ...r, payment, quote, receipt_no: `HBT-${String(payment.id).padStart(6, "0")}` };
+  // Batch 1 fleet field: first quote vs. what was paid, so a fleet can see price changes at a glance.
+  const first = await one("SELECT total_cents FROM quotes WHERE request_id=$1 ORDER BY created_at, id LIMIT 1", [id]);
+  return { ...r, payment, quote, first_quote_total_cents: first?.total_cents ?? null, receipt_no: `HBT-${String(payment.id).padStart(6, "0")}` };
 }
 
 const CSV_COLS: [string, (r: any) => unknown][] = [

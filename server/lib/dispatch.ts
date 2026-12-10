@@ -1,20 +1,24 @@
 import type pg from "pg";
 import { ACCEPT_WINDOW_SEC } from "../../shared/constants.ts";
 import { q, tx } from "../db.ts";
+import { getSettings } from "./settings.ts";
 import { milesSql } from "./geo.ts";
 import { toAdmins, toProviderAt, toUser, toProvider } from "./realtime.ts";
 
 /**
- * Finds approved, paying (or trial) providers who offer the service and cover the location,
- * then creates offers. Premium is alerted first, then Pro, then Basic (delays come from plans).
+ * Finds approved providers who offer the service and cover the location, then creates offers.
+ * Every matching provider is alerted at the same moment: a paid plan never buys an earlier alert
+ * ("ranking you can't buy", approved 2026-12-04, fixed in Batch 1). During the pilot (subscriptions_enabled off)
+ * the subscription check and the plan's area cap are off, because every provider is on the free plan.
  */
 export async function createOffers(c: pg.PoolClient, req: { id: number; service: string; lat: number; lng: number; urgency: "urgent" | "planned"; mode: "quick" | "direct"; target_provider_id: number | null }) {
-  const delayCol = req.urgency === "urgent" ? "alert_delay_urgent_sec" : "alert_delay_planned_sec";
+  const pilot = !(await getSettings()).subscriptions_enabled;
   const dist = milesSql("$2", "$3", "p.");
   const params: unknown[] = [req.service, req.lat, req.lng, req.id];
-  let where = `p.status='approved' AND p.subscription IN ('trial','active') AND $1 = ANY(p.categories)
-               AND ${dist} <= LEAST(p.radius_miles, pl.radius_miles)`;
-  let delay = `make_interval(secs => pl.${delayCol})`;
+  let where = pilot
+    ? `p.status='approved' AND $1 = ANY(p.categories) AND ${dist} <= p.radius_miles`
+    : `p.status='approved' AND p.subscription IN ('trial','active') AND $1 = ANY(p.categories) AND ${dist} <= LEAST(p.radius_miles, pl.radius_miles)`;
+  let delay = "interval '0'";
   // Direct requests go to one provider. $1 must still be referenced, or Postgres can't type it ("could not determine data type of parameter $1").
   if (req.mode === "direct") { where = `p.id = $5 AND p.status='approved' AND $1::text IS NOT NULL`; params.push(req.target_provider_id); delay = "interval '0'"; }
   const rows = await c.query(

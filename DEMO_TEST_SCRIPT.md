@@ -53,7 +53,7 @@ Use two phones, or one phone plus a computer. On the sign-in page, **Sign in as 
 - [ ] 25. **Dispute:** on a paid job tap "Open a dispute". As the provider, send your side. As Olivia Ops → Disputes → give a partial refund. Check both sides see the decision.
 - [ ] 26. **Receipts:** My requests → Job history → "Download all receipts (CSV)"; open it in Excel or Google Sheets and check Unit # and VIN.
 - [ ] 27. **Texts:** as a provider owner, Account → "Text me urgent requests" → agree. Post an urgent request nearby, then Admin → Texts sent shows the (demo) text.
-- [ ] 28. **Insurance and FMCSA:** as a towing provider, Profile → upload General Liability and On-Hook with dates → Save. As Olivia Ops → Verification → "Check FMCSA" (demo result; USDOT ending in 0 shows "not allowed to operate").
+- [ ] 28. **Insurance and FMCSA:** as a towing provider, Profile → upload General Liability and On-Hook with dates → Save. As Olivia Ops → Verification → "Check on FMCSA SAFER ↗" opens the public SAFER page for that USDOT number (manual check, no login). Approve is refused until every insurance the services need is on file.
 - [ ] 29. **Español:** on the sign-in screen tap "Español" and walk through a customer request and payment.
 - [ ] 30. **Plan & billing (provider):** shows the $0 pilot. **Policy:** Account → "Dispute & Refund Policy" reads right for your business.
 

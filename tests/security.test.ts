@@ -43,7 +43,12 @@ async function signupCustomer(name = "Test Driver") {
 /** Two approved providers that both offer towing, placed at the same spot. */
 async function twoTowProviders() {
   const ps = await q("SELECT p.id FROM providers p JOIN users u ON u.provider_id=p.id AND u.is_demo AND u.provider_role='owner' WHERE p.status='approved' ORDER BY p.id LIMIT 2");
-  for (const p of ps) await q("UPDATE providers SET categories=ARRAY['towing'], lat=33.0, lng=-97.0, radius_miles=50, tier='premium', subscription='active' WHERE id=$1", [p.id]);
+  for (const p of ps) {
+    await q("UPDATE providers SET categories=ARRAY['towing'], lat=33.0, lng=-97.0, radius_miles=50, tier='premium', subscription='active' WHERE id=$1", [p.id]);
+    // Towing needs On-hook insurance on file before staff can approve documents (Batch 1 rule on main's policies table).
+    await q(`INSERT INTO provider_policies(provider_id,kind,file_id,expires_at) SELECT id,'on_hook',insurance_file,current_date+200 FROM providers WHERE id=$1 AND insurance_file IS NOT NULL
+        ON CONFLICT DO NOTHING`, [p.id]);
+  }
   return Promise.all(ps.map((p) => demoAgent("provider_id=$1 AND provider_role='owner'", [p.id]).then((agent) => ({ id: p.id as number, agent }))));
 }
 const towRequest = { mode: "quick", service: "towing", truckType: "Semi / Class 8", description: "Need a heavy tow now", urgency: "urgent", lat: 33.01, lng: -97.01 };
@@ -154,16 +159,16 @@ test("requests expire when the accept window passes", async () => {
   await p1.agent.post(`/api/provider/offers/${r.body.id}/accept`).set(H).expect(404);
 });
 
-test("planned requests get a 24-hour window, and tier delays order the alerts", async () => {
+test("planned requests get a 24-hour window, and every provider is alerted at the same moment (no paid ranking)", async () => {
   const [p1, p2] = await twoTowProviders();
   await q("UPDATE providers SET tier='basic' WHERE id=$1", [p2.id]);
   const c = await signupCustomer("Planned");
   const r = await c.post("/api/customer/requests").set(H).send({ ...towRequest, urgency: "planned" }).expect(201);
   const offers = await q("SELECT provider_id, notify_at FROM request_offers WHERE request_id=$1 AND provider_id = ANY($2)", [r.body.id, [p1.id, p2.id]]);
   const premium = offers.find((o) => o.provider_id === p1.id)!, basic = offers.find((o) => o.provider_id === p2.id)!;
-  assert.ok(new Date(basic.notify_at) > new Date(premium.notify_at), "Basic is alerted after Premium");
+  assert.equal(new Date(basic.notify_at).getTime(), new Date(premium.notify_at).getTime(), "Basic and Premium are alerted together");
   const feed = await p2.agent.get("/api/provider/offers").expect(200);
-  assert.ok(!feed.body.offers.some((o: any) => o.id === r.body.id), "Basic can't see it yet");
+  assert.ok(feed.body.offers.some((o: any) => o.id === r.body.id), "Basic sees it right away");
   const exp = await one("SELECT round(extract(epoch FROM expires_at - created_at) / 3600) AS h FROM requests WHERE id=$1", [r.body.id]);
   assert.equal(Number(exp.h), 24);
 });
@@ -388,7 +393,7 @@ test("F1: admin switches turn payments, discounts and markup off and on (finance
   await finance.put("/api/admin/settings").set(H).send({ markup_enabled: false, payments_enabled: false }).expect(200);
   const cfg = await request(app).get("/api/config").expect(200);
   assert.deepEqual(cfg.body.features, { payments: false, discounts: true, markup: false, tripFee: 0, priceJumpPercent: 25,
-    subscriptions: false, extraServices: false, smsAlerts: true });
+    subscriptions: false, extraServices: false, smsAlerts: true, requestHelp: true, pilotFreePlans: true });
   const [p1] = await twoTowProviders();
   const c = await signupCustomer("Switch Tester");
   const r = await c.post("/api/customer/requests").set(H).send(towRequest).expect(201);

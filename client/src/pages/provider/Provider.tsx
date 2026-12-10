@@ -169,7 +169,7 @@ export function JobDetail() {
     <div style={{ marginTop: "1rem" }}>
       {j.report ? <div className="alert info">You reported this request ({j.report.status}).</div>
         : !showReport ? <button className="btn-bad btn-sm" onClick={() => setShowReport(true)}>Report fake request</button>
-        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. During the pilot there's no monthly fee, so a fake request costs you nothing but time.</p>
+        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. During the pilot there's no monthly fee. Money disputes on paid jobs follow the <a href="/policy/disputes" target="_blank">Dispute & Refund Policy</a>.</p>
           <textarea aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What happened?" maxLength={1000} />
           <div className="row" style={{ marginTop: ".5rem" }}><Action className="btn-bad" disabled={reason.trim().length < 5} run={async () => { await post(`/provider/jobs/${j.id}/report`, { reason }); toast("Report sent to HeyBigTruck"); reload(); }}>Send report</Action>
             <button className="btn" onClick={() => setShowReport(false)}>Cancel</button></div></div>}
@@ -320,7 +320,8 @@ function DisputeReply({ j, done }: { j: any; done: () => void }) {
 
 /* ------------------------------ Business profile ------------------------------ */
 export function BusinessProfile() {
-  const { me } = useAuth();
+  const { me, config } = useAuth();
+  const pilot = !config.features.subscriptions;
   const { data: b, loading, reload } = useApi<any>("/provider/business", ["business"]);
   const [f, setF] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -329,7 +330,6 @@ export function BusinessProfile() {
     photos: (b.photos ?? []).map((u: string) => Number(u.split("/").pop())).filter(Boolean), licenseFile: b.license_file, insuranceFile: b.insurance_file,
     usdot: b.usdot ?? "", insuranceExpiresAt: b.insurance_expires_at ? String(b.insurance_expires_at).slice(0, 10) : null,
     policies: POLICY_KINDS.map((k) => { const p = b.policies?.find((x: any) => x.kind === k.id); return { kind: k.id, fileId: p?.file_id ?? null, expiresAt: p?.expires_at ? String(p.expires_at).slice(0, 10) : null }; }) }); }, [b]);
-  const { config } = useAuth();
   if (loading || !f) return <div className="page"><Loading /></div>;
   const owner = me?.provider_role === "owner";
   const toggle = (k: "categories" | "brands", v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x: string) => x !== v) : [...f[k], v] });
@@ -342,14 +342,14 @@ export function BusinessProfile() {
     <fieldset disabled={!owner} style={{ border: "none", padding: 0, margin: 0 }}>
       <div className="field"><label>Business name</label><input value={f.name} onChange={set("name")} /></div>
       <div className="field"><label>Business type</label><select value={f.businessType} onChange={set("businessType")}>{(config.features.extraServices ? BUSINESS_TYPES : BUSINESS_TYPES.filter((x) => (PILOT_BUSINESS_TYPES as readonly string[]).includes(x) || x === b.business_type)).map((t) => <option key={t}>{t}</option>)}</select></div>
-      <div className="field"><label>Services ({b.plan_name} plan allows {b.max_categories >= 99 ? "all" : b.max_categories})</label>
+      <div className="field"><label>Services{pilot ? "" : ` (${b.plan_name} plan allows ${b.max_categories >= 99 ? "all" : b.max_categories})`}</label>
         <div className="chips" style={{ flexWrap: "wrap" }}>{SERVICES.filter((s) => config.features.extraServices || ["repair", "tires", "towing"].includes(s.id) || b.categories.includes(s.id)).map((s) => <button type="button" key={s.id} className={`chip ${f.categories.includes(s.id) ? "on" : ""}`} onClick={() => toggle("categories", s.id)}>{SERVICE_ICON[s.id]} {s.label}</button>)}</div>
         {!config.features.extraServices && <div className="tiny muted" style={{ marginTop: ".25rem" }}>The pilot covers Repair, Tires and Towing. Parts, rental and financing come later.</div>}</div>
       <div className="field"><label>About</label><textarea value={f.about} onChange={set("about")} maxLength={1500} /></div>
       <div className="row"><div className="field grow"><label>City</label><input value={f.city} onChange={set("city")} /></div><div className="field" style={{ width: 90 }}><label>State</label><input value={f.state} maxLength={2} onChange={set("state")} /></div></div>
-      <div className="field"><label>Base location and service area: {f.radiusMiles} miles (plan max {b.plan_radius})</label>
+      <div className="field"><label>Base location and service area: {f.radiusMiles} miles{pilot ? "" : ` (plan max ${b.plan_radius})`}</label>
         <PinPicker lat={f.lat} lng={f.lng} radiusMiles={f.radiusMiles} onChange={(lat, lng) => setF({ ...f, lat, lng })} />
-        <input type="range" min={5} max={b.plan_radius} value={Math.min(f.radiusMiles, b.plan_radius)} onChange={set("radiusMiles")} aria-label="Service radius" style={{ marginTop: ".5rem", padding: 0 }} /></div>
+        <input type="range" min={5} max={pilot ? 300 : b.plan_radius} value={Math.min(f.radiusMiles, pilot ? 300 : b.plan_radius)} onChange={set("radiusMiles")} aria-label="Service radius" style={{ marginTop: ".5rem", padding: 0 }} /></div>
       <label className="check field"><input type="checkbox" checked={f.open247} onChange={set("open247")} /> Open 24/7</label>
       {!f.open247 && <div className="field"><label>Hours</label><input value={f.hours} onChange={set("hours")} placeholder="Mon–Sat 7 AM – 7 PM" /></div>}
       <label className="check field"><input type="checkbox" checked={f.mobileService} onChange={set("mobileService")} /> We come to the truck (mobile service)</label>
@@ -361,7 +361,7 @@ export function BusinessProfile() {
       <div className="card field"><div className="row between"><h3 style={{ margin: 0 }}>Verification documents</h3>
         <span className={`badge ${b.docs_status === "approved" ? "good" : b.docs_status === "pending" ? "warn" : "bad"}`}>{({ approved: "✓ verified", pending: "under review", rejected: "fix needed", expired: "expired", missing: "missing" } as any)[b.docs_status]}</span></div>
         {b.docs_note && b.docs_status !== "approved" && <div className="alert warn small">{b.docs_note}</div>}
-        <p className="small muted">Upload your business license and each insurance policy your services need (PDF or photo), with its expiry date. HeyBigTruck checks them and looks up your USDOT number with FMCSA; changes go back to review.</p>
+        <p className="small muted">Upload your business license and each insurance policy your services need (PDF or photo), with its expiry date. HeyBigTruck checks them and your USDOT number on the public FMCSA SAFER site; changes go back to review. Review starts once everything required is uploaded.</p>
         <div className="field"><label>USDOT number</label><input inputMode="numeric" value={f.usdot} maxLength={8} onChange={set("usdot")} /></div>
         <div className="row wrap"><span className="small">License: {f.licenseFile ? "✓ uploaded" : "missing"}</span><PhotoUpload value={[]} max={1} accept="image/*,application/pdf" onChange={([id]) => setF({ ...f, licenseFile: id })} /></div>
         {POLICY_KINDS.map((k) => { const need = requiredPolicies(f.categories).includes(k.id); const pol = f.policies.find((x: any) => x.kind === k.id);
@@ -374,7 +374,8 @@ export function BusinessProfile() {
               <div className="field" style={{ margin: 0 }}><label>Expires</label><input type="date" value={pol.expiresAt ?? ""} onChange={(e) => setPol({ expiresAt: e.target.value || null })} /></div></div></div>; })}</div>
       {owner && <Action className="btn-primary btn-block btn-big" run={async () => {
         setErr(null);
-        try { const r = await put("/provider/business", f); toast(r.radiusCapped ? `Saved. Area capped at ${r.radiusCapped} mi by your plan.` : "Profile saved"); reload(); }
+        try { const r = await put("/provider/business", f);
+          toast(r.radiusCapped ? `Saved. Area capped at ${r.radiusCapped} mi by your plan.` : r.missingInsurance?.length ? `Saved. Still needed for review: ${r.missingInsurance.map((k: string) => POLICY_KINDS.find((x) => x.id === k)?.label ?? k).join(", ")} insurance.` : "Profile saved"); reload(); }
         catch (e: any) { setErr(e.message); }
       }}>Save profile</Action>}
     </fieldset>
@@ -396,28 +397,32 @@ export function PlanBilling() {
   const { data: b, reload } = useApi<any>("/provider/business", ["business"]);
   const { data: plans } = useApi<any[]>("/provider/plans");
   const owner = me?.provider_role === "owner";
-  // D1 pilot: $0 a month. HeyBigTruck earns the platform service fee on jobs paid with Protected Payment.
+  // D1 pilot (subscriptions off): $0 a month for every provider. HeyBigTruck earns the platform service fee on jobs paid with Protected Payment.
   if (!config.features.subscriptions) return <div className="page">
     <h1>Plan & billing</h1>
-    <div className="card stack"><div className="row between"><h3 style={{ margin: 0 }}>Pilot</h3><div><span className="bold" style={{ fontSize: "1.4rem" }}>$0</span><span className="small muted">/mo</span></div></div>
-      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
-        <li>No monthly fee and no per-lead fee during the pilot.</li>
-        <li>HeyBigTruck adds its platform service fee to the customer's price on jobs paid in the app. You receive your full quote, minus any discount you agreed to fund.</li>
-        <li>Your level ({b?.plan_name ?? "…"}) sets your service area ({b?.plan_radius ?? "…"} mi) and alert order. HeyBigTruck sets it with you.</li>
+    <div className="card" style={{ borderColor: "var(--accent)", borderWidth: 2 }}>
+      <div className="row between"><h3 style={{ margin: 0 }}>Pilot plan</h3><div><span className="bold" style={{ fontSize: "1.4rem" }}>$0</span><span className="small muted">/mo</span></div></div>
+      <ul className="small" style={{ margin: ".5rem 0", paddingLeft: "1.1rem" }}>
+        <li>Free for every provider during the HeyBigTruck pilot. No card needed, no per-lead fee.</li>
+        <li>All live services (Repair, Tires, Towing) and your full service area.</li>
+        <li>Every matching provider gets each alert at the same moment. Paying never buys an earlier alert or a higher place in search.</li>
+        <li>You keep your quote. The HeyBigTruck service fee is shown to the customer and added on their side.</li>
         <li>Payouts for jobs paid with Protected Payment go to your bank once Stripe is connected before launch.</li>
-      </ul></div>
+      </ul>
+      <span className="badge dark">Current plan</span>
+    </div>
+    <p className="small muted">We'll tell you at least 30 days before any paid plan starts. Nothing changes without notice.</p>
   </div>;
   return <div className="page">
     <h1>Plan & billing</h1>
-    <p className="muted small">One monthly subscription. No per-lead fees. Card only. Prices shown are demo prices.</p>
+    <p className="muted small">One monthly subscription. No per-lead fees. Prices shown are demo prices.</p>
     {b?.subscription === "trial" && <div className="alert info">You're on a free trial of {b.plan_name} until {new Date(b.trial_ends_at).toLocaleDateString()}.</div>}
     <div className="list">{plans?.map((p) => <div key={p.tier} className="card" style={{ borderColor: b?.tier === p.tier ? "var(--accent)" : undefined, borderWidth: b?.tier === p.tier ? 2 : 1 }}>
       <div className="row between"><h3>{p.name} {p.badge && <span className="badge preferred">★ Preferred badge</span>}</h3><div><span className="bold" style={{ fontSize: "1.4rem" }}>{money(p.price_cents)}</span><span className="small muted">/mo</span></div></div>
       <ul className="small" style={{ margin: ".5rem 0", paddingLeft: "1.1rem" }}>
         <li>Service area up to {p.radius_miles} miles</li>
         <li>{p.max_categories >= 99 ? "All service categories" : `${p.max_categories} service categor${p.max_categories === 1 ? "y" : "ies"}`}</li>
-        <li>{p.alert_delay_urgent_sec === 0 ? "First to get every alert" : `Alerts ${p.alert_delay_urgent_sec >= 120 ? "after Pro and Premium" : "right after Premium"}`}</li>
-        {p.badge && <li>Top placement in search and fleet / high-value jobs</li>}
+        <li>Every alert at the same moment as every other provider</li>
       </ul>
       {b?.tier === p.tier ? <span className="badge dark">Current plan</span>
         : owner && <Action className="btn-dark btn-sm" confirm={`Switch to ${p.name} for ${money(p.price_cents)}/month?`} run={async () => { const r = await post("/provider/plan", { tier: p.tier }); toast(r.categoriesTrimmed ? "Plan changed. Some services were removed to fit the plan." : "Plan changed"); reload(); }}>Switch to {p.name}</Action>}
@@ -499,6 +504,7 @@ export function Fleet() {
 }
 
 function AssetForm({ a, onDone, onCancel }: { a?: any; onDone: () => void; onCancel: () => void }) {
+  const { config } = useAuth();
   const [f, setF] = useState<any>(a ? { kind: a.kind, title: a.title, year: a.year, make: a.make, model: a.model, plate: a.plate, vin: a.vin, services: a.services, checklist: a.checklist ?? {} } : { ...blankAsset });
   const [err, setErr] = useState<string | null>(null);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: k === "year" ? (e.target.value ? Number(e.target.value) : null) : e.target.value });
@@ -516,7 +522,7 @@ function AssetForm({ a, onDone, onCancel }: { a?: any; onDone: () => void; onCan
         <div className="row small" style={{ marginTop: ".3rem" }}><span>Last annual inspection:</span><input type="date" max={today()} style={{ width: "auto" }} value={f.checklist.inspection_date ?? ""} onChange={(e) => ck("inspection_date", e.target.value)} /></div>
         <div className="tiny muted">False answers can get the business removed. Customers rate truck condition after every job.</div></div>
     </>}
-    <div className="field"><label>Used for</label><div className="chips" style={{ flexWrap: "wrap" }}>{SERVICES.map((s) => <button type="button" key={s.id} className={`chip ${f.services.includes(s.id) ? "on" : ""}`}
+    <div className="field"><label>Used for</label><div className="chips" style={{ flexWrap: "wrap" }}>{SERVICES.filter((s) => config.features.extraServices || ["repair", "tires", "towing"].includes(s.id) || f.services.includes(s.id)).map((s) => <button type="button" key={s.id} className={`chip ${f.services.includes(s.id) ? "on" : ""}`}
       onClick={() => setF({ ...f, services: f.services.includes(s.id) ? f.services.filter((x: string) => x !== s.id) : [...f.services, s.id] })}>{s.label}</button>)}</div></div>
     <div className="row"><Action className="btn-primary" run={async () => { setErr(null); try { a ? await put(`/provider/assets/${a.id}`, f) : await post("/provider/assets", f); onDone(); } catch (e: any) { setErr(e.message); } }}>Save</Action>
       <button className="btn" onClick={onCancel}>Cancel</button></div>

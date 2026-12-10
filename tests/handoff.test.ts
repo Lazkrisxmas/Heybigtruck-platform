@@ -250,7 +250,7 @@ test("H17: urgent texts go only to provider staff who agreed to the exact TCPA w
   assert.equal(log.status, 403);
 });
 
-test("H14 + H19: insurance by type with expiry dates; FMCSA demo lookup is stored and labelled", async () => {
+test("H14 + C2: insurance by type with expiry dates; no FMCSA key lookup (manual SAFER check only)", async () => {
   const p = await towProvider();
   const biz = (await p.agent.get("/api/provider/business").expect(200)).body;
   assert.deepEqual(biz.required_policies, ["general_liability", "on_hook"]);
@@ -266,10 +266,7 @@ test("H14 + H19: insurance by type with expiry dates; FMCSA demo lookup is store
   const ops = await demoAgent("admin_role='operations'");
   const v = (await ops.get("/api/admin/verification").expect(200)).body.docs.find((d: any) => d.id === p.id);
   assert.equal(v.policies.length >= 2, true);
-  const f = await ops.post(`/api/admin/providers/${p.id}/fmcsa`).set(H).expect(200);
-  assert.equal(f.body.source, "demo");
-  assert.equal(f.body.found, true);
-  assert.ok((await one("SELECT fmcsa FROM providers WHERE id=$1", [p.id])).fmcsa);
-  const support = await demoAgent("admin_role='support'");
-  await support.post(`/api/admin/providers/${p.id}/fmcsa`).set(H).expect(403);
+  // C2 (Kris 2026-12-10): no government key or login. The old lookup route is gone and no stored result is shown.
+  await ops.post(`/api/admin/providers/${p.id}/fmcsa`).set(H).expect(404);
+  assert.equal(v.fmcsa, undefined);
 });

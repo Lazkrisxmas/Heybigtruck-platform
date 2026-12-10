@@ -1,4 +1,5 @@
 -- Build & Strategy Handoff (approved by Kris 2026-12-09): D1-D3 and H10-H19.
+-- Combined with PR 2 (C4, approved 2026-12-10): every shared column uses IF NOT EXISTS so this file runs before or after 005_free_tier.
 
 -- D1 / D3 switches (pilot defaults: no provider subscription, Repair / Tires / Towing only).
 INSERT INTO app_settings(key, value) VALUES
@@ -6,19 +7,26 @@ INSERT INTO app_settings(key, value) VALUES
 ON CONFLICT (key) DO NOTHING;
 
 -- H12 fleet fields: on the job, and saved on the customer's account to prefill.
-ALTER TABLE requests ADD COLUMN vin text NOT NULL DEFAULT '' CHECK (vin = '' OR vin ~ '^[A-HJ-NPR-Z0-9]{17}$');
-ALTER TABLE requests ADD COLUMN unit_number text NOT NULL DEFAULT '';
-ALTER TABLE users ADD COLUMN fleet_size integer CHECK (fleet_size IS NULL OR fleet_size BETWEEN 1 AND 100000);
-ALTER TABLE users ADD COLUMN dispatcher_name text NOT NULL DEFAULT '';
-ALTER TABLE users ADD COLUMN dispatcher_phone text NOT NULL DEFAULT '';
-ALTER TABLE users ADD COLUMN dispatcher_email text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS vin text NOT NULL DEFAULT '' CHECK (vin = '' OR vin ~ '^[A-HJ-NPR-Z0-9]{17}$');
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS unit_number text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS fleet_size integer CHECK (fleet_size IS NULL OR fleet_size BETWEEN 1 AND 100000);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dispatcher_name text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dispatcher_phone text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS dispatcher_email text NOT NULL DEFAULT '';
 -- H18 language.
-ALTER TABLE users ADD COLUMN locale text NOT NULL DEFAULT 'en' CHECK (locale IN ('en','es'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locale text NOT NULL DEFAULT 'en' CHECK (locale IN ('en','es'));
 -- H17 TCPA: the moment a provider user agreed to automated job texts (null = no texts).
-ALTER TABLE users ADD COLUMN sms_alerts_consent_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sms_alerts_consent_at timestamptz;
 
 -- H10 "Send to dispatcher": a one-time pay link. Only a hash of the token is stored.
-CREATE TABLE pay_links (
+-- A database that ran an early PR 2 build has a different pay_links table (demo data only): replace it.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='pay_links' AND column_name='status') THEN
+    ALTER TABLE payments DROP COLUMN IF EXISTS pay_link_id;
+    DROP TABLE pay_links;
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS pay_links (
   id           serial PRIMARY KEY,
   request_id   integer NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
   quote_id     integer NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
@@ -32,20 +40,20 @@ CREATE TABLE pay_links (
   revoked_at   timestamptz,
   created_at   timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX pay_links_request ON pay_links(request_id);
+CREATE INDEX IF NOT EXISTS pay_links_request ON pay_links(request_id);
 
 -- H15 / H16 payment methods, who paid, split parts, fleet money codes waiting for a staff check, refunds.
 ALTER TABLE payments DROP CONSTRAINT payments_method_check;
 ALTER TABLE payments ADD CONSTRAINT payments_method_check CHECK (method IN ('card','apple_pay','google_pay','ach','money_code','split'));
 ALTER TABLE payments DROP CONSTRAINT payments_status_check;
 ALTER TABLE payments ADD CONSTRAINT payments_status_check CHECK (status IN ('paid','pending_verification','refunded','partially_refunded'));
-ALTER TABLE payments ADD COLUMN payer text NOT NULL DEFAULT 'customer' CHECK (payer IN ('customer','dispatcher'));
-ALTER TABLE payments ADD COLUMN payer_name text NOT NULL DEFAULT '';
-ALTER TABLE payments ADD COLUMN parts jsonb NOT NULL DEFAULT '[]';
-ALTER TABLE payments ADD COLUMN refunded_cents integer NOT NULL DEFAULT 0;
-ALTER TABLE payments ADD COLUMN money_code_secret text;          -- full code, only until staff verify or reject it
-ALTER TABLE payments ADD COLUMN verified_by integer REFERENCES users(id) ON DELETE SET NULL;
-ALTER TABLE payments ADD COLUMN verified_at timestamptz;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS payer text NOT NULL DEFAULT 'customer' CHECK (payer IN ('customer','dispatcher'));
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS payer_name text NOT NULL DEFAULT '';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS parts jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS refunded_cents integer NOT NULL DEFAULT 0;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS money_code_secret text;          -- full code, only until staff verify or reject it
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS verified_by integer REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS verified_at timestamptz;
 
 -- D2 Dispute & Refund Policy.
 CREATE TABLE disputes (
@@ -76,8 +84,8 @@ INSERT INTO provider_policies(provider_id, kind, file_id, expires_at)
   SELECT id, 'general_liability', insurance_file, insurance_expires_at FROM providers WHERE insurance_file IS NOT NULL;
 
 -- H19 FMCSA lookup result.
-ALTER TABLE providers ADD COLUMN fmcsa jsonb;
-ALTER TABLE providers ADD COLUMN fmcsa_checked_at timestamptz;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS fmcsa jsonb;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS fmcsa_checked_at timestamptz;
 
 -- H17 every text the app sends (or would send, in the demo).
 CREATE TABLE sms_log (

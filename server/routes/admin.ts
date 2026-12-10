@@ -11,7 +11,6 @@ import { priceQuote } from "../lib/pricing.ts";
 import { getSettings, setSetting, RISK_WEIGHTS } from "../lib/settings.ts";
 import { BAND_LABEL, providerRisk, requestRisk, RISK_LABEL, userRisk } from "../lib/risk.ts";
 import { RECHECK_DAYS, SERVICE_IDS, requiredPolicies } from "../../shared/constants.ts";
-import { lookupUsdot } from "../lib/fmcsa.ts";
 import { bootWith, runScenario, SCENARIOS, type ScenarioId } from "../lib/lab.ts";
 
 export const adminRouter = Router();
@@ -331,6 +330,22 @@ adminRouter.get("/payments", h(async (req, res) => {
   res.json({ rows: rows.map(({ money_code_secret: _s, ...r }) => r), totals, can_see_codes: seeCodes });
 }));
 
+/* ----- L4: privacy requests (delete / copy of data). Customers' own deletions are logged here as done. ----- */
+adminRouter.get("/data-requests", h(async (_req, res) => {
+  res.json(await q(`SELECT d.*, u.kind AS user_kind, u.email, u.phone, b.name AS done_by_name FROM data_requests d LEFT JOIN users u ON u.id=d.user_id
+      LEFT JOIN users b ON b.id=d.done_by ORDER BY (d.status='pending') DESC, d.created_at DESC LIMIT 200`));
+}));
+adminRouter.post("/data-requests/:id/decision", requireAdminRole("operations"), h(async (req, res) => {
+  const id = idParam(req.params.id);
+  const b = parse(z.object({ status: z.enum(["done", "refused"]), note: z.string().trim().max(500).default("") }), req.body);
+  if (b.status === "refused" && b.note.length < 3) throw bad("Write the reason (it is sent to the person).");
+  const r = await one("UPDATE data_requests SET status=$2, note=CASE WHEN $3='' THEN note ELSE $3 END, done_at=now(), done_by=$4 WHERE id=$1 AND status='pending' RETURNING id",
+    [id, b.status, b.note, req.user!.id]);
+  if (!r) throw conflict("This request isn't pending.");
+  await audit(req.user!.id, `privacy.request_${b.status}`, `data_request:${id}`, { note: b.note });
+  res.json({ ok: true });
+}));
+
 /* ----- F1 feature switches ----- */
 adminRouter.get("/settings", h(async (_req, res) => {
   const rows = await q(`SELECT s.key, s.updated_at, u.name AS updated_by_name FROM app_settings s LEFT JOIN users u ON u.id=s.updated_by`);
@@ -345,7 +360,7 @@ adminRouter.put("/settings", h(async (req, res) => {
     gps_max_mph: z.number().int().min(60).max(300).optional(), arrival_max_miles: z.number().min(0.1).max(10).optional(),
     late_cancel_limit: z.number().int().min(1).max(20).optional(), trip_fee_enabled: z.boolean().optional(), trip_fee_cents: z.number().int().min(0).max(50000).optional(),
     price_jump_percent: z.number().int().min(5).max(200).optional(), risk_mode: z.enum(["shadow", "enforce"]).optional(),
-    payout_hold_max_hours: z.number().int().min(1).max(168).optional(),
+    payout_hold_max_hours: z.number().int().min(1).max(168).optional(), request_help_enabled: z.boolean().optional(),
     subscriptions_enabled: z.boolean().optional(), extra_services_enabled: z.boolean().optional(), sms_alerts_enabled: z.boolean().optional(),
     risk_weights: z.record(z.enum(Object.keys(RISK_WEIGHTS) as [string, ...string[]]), z.number().int().min(0).max(100)).optional(),
   }).strict(), req.body);
@@ -405,7 +420,6 @@ adminRouter.get("/verification", h(async (_req, res) => {
         FROM asset_photos ph WHERE ph.asset_id=a.id), '[]') AS photos
     FROM assets a JOIN providers p ON p.id=a.provider_id WHERE a.status='pending' ORDER BY a.submitted_at LIMIT 100`);
   const docs = (await q(`SELECT p.id, p.name, p.city, p.state, p.usdot, p.insurance_expires_at, p.license_file, p.insurance_file, p.docs_status, p.docs_note, p.categories,
-        p.fmcsa, p.fmcsa_checked_at,
         COALESCE((SELECT json_agg(json_build_object('kind',pp.kind,'file_id',pp.file_id,'expires_at',pp.expires_at)) FROM provider_policies pp WHERE pp.provider_id=p.id), '[]') AS policies
       FROM providers p WHERE p.docs_status='pending' ORDER BY p.id LIMIT 100`)).map((d) => ({ ...d, required_policies: requiredPolicies(d.categories) }));
   const mismatches = await q(`SELECT r.id, r.service, r.arrived_at, r.customer_match_note, r.arrival_photo, p.id AS provider_id, p.name AS provider_name, a.title AS asset_title
@@ -435,6 +449,14 @@ adminRouter.post("/providers/:id/docs", requireAdminRole("operations"), h(async 
   const id = idParam(req.params.id);
   const b = parse(z.object({ decision: z.enum(["approve", "reject"]), note: z.string().trim().max(500).default("") }), req.body);
   if (b.decision === "reject" && b.note.length < 3) throw bad("Tell the provider what to fix.");
+  // Batch 1: approval needs every insurance the business's services require (GL always; Garagekeepers for repair/tires; On-hook for towing).
+  if (b.decision === "approve") {
+    const cur = await one("SELECT categories FROM providers WHERE id=$1", [id]);
+    if (!cur) throw notFound();
+    const have = new Set((await q<{ kind: string }>("SELECT kind FROM provider_policies WHERE provider_id=$1 AND file_id IS NOT NULL AND (expires_at IS NULL OR expires_at >= current_date)", [id])).map((x) => x.kind));
+    const missing = requiredPolicies(cur.categories).filter((k) => !have.has(k));
+    if (missing.length) throw bad(`Missing insurance: ${missing.join(", ").replace(/_/g, " ")}. Ask the provider to upload it before approving.`);
+  }
   // S5: approving the documents also clears a duplicate-USDOT hold (staff checked which business owns the number).
   const p = await one("UPDATE providers SET docs_status=$2, docs_note=$3, usdot_clash = CASE WHEN $2='approved' THEN false ELSE usdot_clash END WHERE id=$1 RETURNING id", [id, b.decision === "approve" ? "approved" : "rejected", b.note]);
   if (p && b.decision === "approve") await q("UPDATE risk_flags SET status='cleared', decided_by=$2, decided_at=now(), admin_note='Documents approved' WHERE provider_id=$1 AND kind='usdot_clash' AND status='open'", [id, req.user!.id]);
@@ -442,17 +464,6 @@ adminRouter.post("/providers/:id/docs", requireAdminRole("operations"), h(async 
   await audit(req.user!.id, `provider.docs_${b.decision}`, `provider:${id}`, { note: b.note });
   toProvider(id, "business", {});
   res.json({ ok: true });
-}));
-
-/** H19: look the USDOT number up with FMCSA (demo result without a key) and keep the answer on the business. */
-adminRouter.post("/providers/:id/fmcsa", requireAdminRole("operations"), h(async (req, res) => {
-  const id = idParam(req.params.id);
-  const p = await one("SELECT usdot, name FROM providers WHERE id=$1", [id]);
-  if (!p) throw notFound();
-  const r = await lookupUsdot(p.usdot, p.name);
-  await q("UPDATE providers SET fmcsa=$2, fmcsa_checked_at=now() WHERE id=$1", [id, r]);
-  await audit(req.user!.id, "provider.fmcsa_check", `provider:${id}`, { usdot: p.usdot, source: r.source, allowed: r.allowed_to_operate ?? null });
-  res.json(r);
 }));
 
 /* ----- H16 fleet money codes: staff confirm each code with the issuer before the provider is paid ----- */

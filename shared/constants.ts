@@ -13,6 +13,10 @@ export const SERVICE_IDS = SERVICES.map((s) => s.id) as [ServiceId, ...ServiceId
 export const PILOT_SERVICE_IDS: ServiceId[] = ["repair", "tires", "towing"];
 export const activeServices = (extra: boolean) => SERVICES.filter((s) => extra || PILOT_SERVICE_IDS.includes(s.id));
 export const PILOT_BUSINESS_TYPES = ["Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop"] as const;
+/** PR 2 names for the same pilot list (kept so the free-tier screens keep working). Extra services follow the admin switch. */
+export const LIVE_SERVICE_IDS = PILOT_SERVICE_IDS;
+export const LIVE_SERVICES = SERVICES.filter((s) => PILOT_SERVICE_IDS.includes(s.id));
+export const isLiveService = (id: string, extra = false) => extra || (PILOT_SERVICE_IDS as string[]).includes(id);
 
 export const TRUCK_TYPES = [
   "Semi / Class 8", "Box truck", "Dump truck", "Reefer", "Flatbed", "Tanker", "Pickup / Class 3-5", "Bus / Coach", "Other",
@@ -23,6 +27,8 @@ export const BRANDS = ["Freightliner", "Peterbilt", "Kenworth", "Volvo", "Intern
 export const BUSINESS_TYPES = [
   "Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop", "Parts supplier", "Rental yard", "Dealer", "Lender / financing",
 ] as const;
+/** Business types offered at sign-up during the pilot (same list as PILOT_BUSINESS_TYPES). */
+export const LIVE_BUSINESS_TYPES = ["Repair shop", "Mobile mechanic", "Towing & recovery", "Tire shop"] as const;
 
 /** Time a provider has to accept, by urgency. */
 export const ACCEPT_WINDOW_SEC = { urgent: 10 * 60, planned: 24 * 60 * 60 } as const;

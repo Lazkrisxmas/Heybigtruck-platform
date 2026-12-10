@@ -55,7 +55,7 @@ export function Providers() {
         <td><Link to={`/providers/${p.id}`} className="bold">{p.name}</Link><div className="tiny muted">{p.business_type} · {p.city}, {p.state} · {p.owner_email}</div><div className="tiny muted">{p.categories.map(serviceLabel).join(", ") || "no services yet"}</div></td>
         <td><span className={`badge ${p.status === "approved" ? "good" : p.status === "pending" ? "warn" : "bad"}`}>{p.status}</span></td>
         <td><TierEdit p={p} canEdit={can(me?.admin_role, "finance", "operations")} onDone={reload} /></td>
-        <td className="small"><span className={`badge ${p.docs_status === "approved" ? "good" : p.docs_status === "pending" ? "warn" : ""}`}>{p.docs_status}</span><br />{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank">License</a> : "—"} · {p.insurance_file ? <a href={`/api/files/${p.insurance_file}`} target="_blank">Insurance</a> : "—"}
+        <td className="small"><span className={`badge ${p.docs_status === "approved" ? "good" : p.docs_status === "pending" ? "warn" : ""}`}>{p.docs_status}</span><br />{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank">License</a> : "—"} · {p.insurance_file ? <a href={`/api/files/${p.insurance_file}`} target="_blank">GL</a> : "—"}{p.garagekeepers_file ? <> · <a href={`/api/files/${p.garagekeepers_file}`} target="_blank">Garagekeepers</a></> : null}{p.on_hook_file ? <> · <a href={`/api/files/${p.on_hook_file}`} target="_blank">On-hook</a></> : null}
           <div className="tiny muted">{p.verified_assets} verified truck/equipment</div></td>
         <td className="small"><label className="check" title="Honor customer-side discounts (the provider pays for them)">
             <input type="checkbox" aria-label={`Customer discounts for ${p.name}`} checked={p.accepts_customer_discounts} disabled={!can(me?.admin_role, "finance", "operations")}
@@ -88,7 +88,7 @@ export function Requests() {
     <div className="chips" style={{ marginBottom: ".75rem" }}>{["all", "open", "accepted", "on_the_way", "in_progress", "done", "expired", "cancelled"].map((s) => <button key={s} className={`chip ${status === s ? "on" : ""}`} onClick={() => setStatus(s)}>{s.replace(/_/g, " ")}</button>)}</div>
     <ErrorBox error={error} retry={reload} />
     {loading ? <Loading /> : !data?.length ? <Empty title="No requests" /> : <>
-      <MapView pins={data.slice(0, 150).map((r) => ({ lat: r.lat, lng: r.lng, label: `#${r.id} ${serviceLabel(r.service)} · ${r.status}`, color: r.status === "open" ? "#B91C1C" : r.status === "done" ? "#15803D" : "#E8590C" }))} />
+      <MapView pins={data.slice(0, 150).map((r) => ({ lat: r.lat, lng: r.lng, label: `#${r.id} ${serviceLabel(r.service)} · ${r.status}`, color: r.status === "open" ? "#B91C1C" : r.status === "done" ? "#15803D" : "#F2A900" }))} />
       <div className="table-wrap" style={{ marginTop: "1rem" }}><table className="table"><thead><tr><th>#</th><th>Request</th><th>Customer</th><th>Status</th><th>Provider</th><th>Posted</th></tr></thead><tbody>
         {data.map((r) => <tr key={r.id}><td><Link to={`/admin/requests/${r.id}`}>#{r.id}</Link></td>
           <td>{serviceLabel(r.service)} · {r.truck_type}{r.urgency === "urgent" && <> <span className="badge urgent">urgent</span></>}<div className="tiny muted">{r.mode === "direct" ? "direct" : `${r.offers} alerted`} · {r.address}</div></td>
@@ -244,7 +244,7 @@ const SWITCHES: [string, string, string][] = [
   ["discounts_enabled", "Discounts", "Provider and customer discounts show and apply at payment. Off: all discounts are hidden and not applied (nothing is deleted)."],
   ["markup_enabled", "Markup & platform service fee", "HeyBigTruck's % and flat fee are added to new quotes. Off: new quotes carry no platform fee (sent quotes keep their price)."],
   ["trip_fee_enabled", "Trip fee on late cancels (S6)", "Off by default. On: customers who cancel after the provider is on the way see and are recorded for the trip fee below (charged once real payments go live)."],
-  ["subscriptions_enabled", "Provider monthly plans (D1)", "Off for the pilot: providers pay $0 a month and HeyBigTruck earns the platform service fee (Markup & fees) on jobs paid in the app. On: Basic / Pro / Premium prices show and providers can switch plans."],
+  ["subscriptions_enabled", "Provider monthly plans (D1)", "Off for the pilot: every provider is on the $0 plan, with no subscription check and no plan caps on services or area. HeyBigTruck earns the platform service fee (Markup & fees) on jobs paid in the app. On: Basic / Pro / Premium prices show and providers can switch plans."],
   ["extra_services_enabled", "Parts, rental and financing (D3)", "Off for the pilot: customers see Repair, Tires and Towing only. On: the Phase 2 services come back (nothing was deleted). Owner or Operations."],
   ["sms_alerts_enabled", "Urgent-request texts to providers (H17)", "Texts go only to provider staff who opted in. Live sending needs Twilio and A2P 10DLC registration. Owner or Operations."],
 ];
@@ -308,6 +308,27 @@ export function Settings() {
       {config.demoMode && me?.admin_role === "owner" && <div><h3>Reset demo data</h3><p className="small muted">Wipes everything and reloads the sample data. Everyone gets signed out.</p>
         <Action className="btn-bad" confirm="Reset all demo data? This signs everyone out." run={async () => { await post("/admin/reset-demo"); location.href = "/signin"; }}>Reset demo data</Action></div>}
     </div>
+    <DataRequests canDecide={safety} />
+  </div>;
+}
+
+/** L4: privacy requests. Texas law: answer within 45 days. Customers' own deletions show here as done. */
+function DataRequests({ canDecide }: { canDecide: boolean }) {
+  const { data, reload } = useApi<any[]>("/admin/data-requests", ["privacy"]);
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const decide = (id: number, status: "done" | "refused") => async () => { await post(`/admin/data-requests/${id}/decision`, { status, note: notes[id] ?? "" }); toast("Saved"); reload(); };
+  const due = (d: string) => Math.ceil((new Date(d).getTime() + 45 * 864e5 - Date.now()) / 864e5);
+  return <div className="card stack" style={{ maxWidth: 640, marginTop: "1rem" }}>
+    <h3 style={{ margin: 0 }}>Privacy requests</h3>
+    <p className="small muted" style={{ margin: 0 }}>Copy-of-data and delete requests. Answer within 45 days (Texas privacy law). Business deletions: close jobs and payouts first, then delete.</p>
+    {!data?.length ? <div className="small muted">None yet.</div> : data.map((d) => <div key={d.id} className="row between wrap" style={{ borderTop: "1px solid var(--line)", paddingTop: ".5rem", gap: ".5rem" }}>
+      <div><div className="bold small">{d.kind === "delete" ? "Delete account" : "Copy of data"} · {d.who || "unknown"} <span className={`badge ${d.status === "pending" ? "warn" : ""}`}>{d.status}</span></div>
+        <div className="tiny muted">{when(d.created_at)}{d.status === "pending" ? ` · ${due(d.created_at)} days left` : d.done_by_name ? ` · by ${d.done_by_name}` : ""}{d.note ? ` · ${d.note}` : ""}</div></div>
+      {d.status === "pending" && canDecide && <div className="row wrap">
+        <input style={{ width: 160 }} placeholder="Note" aria-label="Note" value={notes[d.id] ?? ""} onChange={(e) => setNotes({ ...notes, [d.id]: e.target.value })} />
+        <Action className="btn-good btn-sm" run={decide(d.id, "done")}>Mark done</Action>
+        <Action className="btn-bad btn-sm" run={decide(d.id, "refused")}>Refuse</Action></div>}
+    </div>)}
   </div>;
 }
 

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { post, del, ago, usd, when } from "../../api";
 import { useApi, useLocation } from "../../hooks";
 import { useAuth } from "../../auth";
+import { FreeToolsSection, HelpButton } from "./FreeTools";
 import { BRANDS, INTAKE_QUESTIONS, INTAKE_SYMPTOMS, TRUCK_TYPES, DISPUTE_REASONS, VIN_RE } from "../../../../shared/constants";
 import { t } from "../../i18n";
 import {
@@ -20,10 +21,11 @@ export function CustomerHome() {
   return <div className="page">
     <h1>{t("Hi")} {me?.name.split(" ")[0]} 👋</h1>
     <p className="muted">{t("What does your truck need?")}</p>
-    <Link to="/request" className="btn btn-primary btn-block btn-big" style={{ margin: ".75rem 0 1rem" }}>{t("🚨 Request help now")}</Link>
+    <HelpButton />
     <div className="tiles">{SERVICES.map((s) => <Link key={s.id} className="tile" to={`/search?service=${s.id}`}><span className="ico">{SERVICE_ICON[s.id]}</span>{t(s.label)}</Link>)}</div>
     {active.length > 0 && <><h2>{t("Active requests")}</h2><div className="list">{active.map((r) => <RequestRow key={r.id} r={r} />)}</div></>}
     <MyProviders />
+    <FreeToolsSection />
   </div>;
 }
 
@@ -92,8 +94,8 @@ export function Search() {
     </div>
     <ErrorBox error={error} retry={reload} />
     {loading ? <Loading /> : !data?.length ? <Empty icon="🔍" title="No providers match">Try a wider distance or fewer filters.</Empty> :
-      view === "map" ? <MapView tall pins={[{ lat: loc.lat, lng: loc.lng, label: "You", color: "#1D4ED8" },
-        ...data.map((p) => ({ lat: p.lat, lng: p.lng, label: p.name, color: p.preferred ? "#1D4ED8" : "#E8590C", onClick: () => nav(`/providers/${p.id}`) }))]} />
+      view === "map" ? <MapView tall pins={[{ lat: loc.lat, lng: loc.lng, label: "You", color: "#2F6BFF" },
+        ...data.map((p) => ({ lat: p.lat, lng: p.lng, label: p.name, color: p.preferred ? "#2F6BFF" : "#F2A900", onClick: () => nav(`/providers/${p.id}`) }))]} />
       : <div className="list">{data.map((p) => <ProviderCard key={p.id} p={p} />)}</div>}
   </div>;
 }
@@ -188,6 +190,8 @@ export function NewRequest() {
   const [f, setF] = useState({ service: params.get("service") || "repair", truckType: (params.get("truckType") || TRUCK_TYPES[0]) as string, truckDetails: params.get("truckDetails") ?? "", description: "", urgency: "urgent", address: "",
     unitNumber: params.get("unitNumber") ?? "", vin: params.get("vin") ?? "" });
   const vinBad = f.vin !== "" && !VIN_RE.test(f.vin);
+  const [truckId, setTruckId] = useState<number | null>(null);
+  const { data: myTrucks } = useApi<any[]>("/customer/trucks");
   const [intake, setIntake] = useState<{ symptoms: string[]; canMove: boolean | null; loaded: boolean | null; safeSpot: boolean | null }>({ symptoms: [], canMove: null, loaded: null, safeSpot: null });
   const toggleSymptom = (x: string) => setIntake({ ...intake, symptoms: intake.symptoms.includes(x) ? intake.symptoms.filter((y) => y !== x) : [...intake.symptoms, x] });
   const [photos, setPhotos] = useState<number[]>([]);
@@ -205,7 +209,7 @@ export function NewRequest() {
         // Phone GPS (if allowed) goes along so a pin far from the phone can be flagged. It is never shown to providers.
         const device = loc.gps ? { deviceLat: loc.lat, deviceLng: loc.lng } : {};
         const symptoms = intake.symptoms.filter((x) => INTAKE_SYMPTOMS[f.service]?.includes(x));
-        const r = await post("/customer/requests", { ...f, mode: providerId ? "direct" : "quick", providerId, lat: here.lat, lng: here.lng, photos, intake: { ...intake, symptoms }, ...device });
+        const r = await post("/customer/requests", { ...f, mode: providerId ? "direct" : "quick", providerId, lat: here.lat, lng: here.lng, photos, intake: { ...intake, symptoms }, customerTruckId: truckId, ...device });
         toast(r.providersAlerted ? `Sent! ${r.providersAlerted} provider${r.providersAlerted === 1 ? "" : "s"} alerted.` : "Sent. No providers cover this spot yet — we'll keep looking.");
         nav(`/requests/${r.id}`);
       } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
@@ -215,6 +219,13 @@ export function NewRequest() {
         <button type="button" className={f.urgency === "planned" ? "on" : ""} onClick={() => setF({ ...f, urgency: "planned" })}>{t("📅 Planned")}</button></div>
         <div className="tiny muted" style={{ marginTop: ".25rem" }}>{f.urgency === "urgent" ? t("Providers have 10 minutes to accept.") : t("Providers have 24 hours to accept.")}</div></div>
       <div className="field"><label htmlFor="svc">{t("Service")}</label><select id="svc" value={f.service} onChange={set("service")}>{SERVICES.map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}</select></div>
+      {!!myTrucks?.length && <div className="field"><label htmlFor="mt">{t("Which truck? (from your Truck File)")}</label>
+        <select id="mt" value={truckId ?? ""} onChange={(e) => {
+          const tk = myTrucks.find((x) => x.id === Number(e.target.value));
+          setTruckId(tk ? tk.id : null);
+          if (tk) setF({ ...f, truckType: TRUCK_TYPES.includes(tk.truck_type) ? tk.truck_type : f.truckType, truckDetails: [tk.year, tk.make, tk.model].filter(Boolean).join(" "),
+            vin: VIN_RE.test(tk.vin ?? "") ? tk.vin : f.vin, unitNumber: f.unitNumber || (tk.nickname ?? "").slice(0, 20) });
+        }}><option value="">Another truck</option>{myTrucks.map((tk) => <option key={tk.id} value={tk.id}>{tk.nickname || [tk.year, tk.make, tk.model].filter(Boolean).join(" ") || tk.truck_type}</option>)}</select></div>}
       <div className="field"><label htmlFor="tt">{t("Truck type")}</label><select id="tt" value={f.truckType} onChange={set("truckType")}>{TRUCK_TYPES.map((x) => <option key={x}>{x}</option>)}</select></div>
       <div className="field"><label htmlFor="td">{t("Year, make, model (optional)")}</label><input id="td" placeholder="2019 Freightliner Cascadia" value={f.truckDetails} onChange={set("truckDetails")} maxLength={200} /></div>
       <div className="row">
@@ -231,7 +242,8 @@ export function NewRequest() {
       <div className="field"><label>{t("Photos (optional)")}</label><PhotoUpload value={photos} onChange={setPhotos} /></div>
       <div className="field"><div className="row between"><label>{t("Where is the truck?")}</label><button type="button" className="btn-sm" onClick={() => { setPin(null); ask(); }}>{asking ? t("Locating…") : t("📍 Use GPS")}</button></div>
         <PinPicker lat={here.lat} lng={here.lng} onChange={(lat, lng) => setPin({ lat, lng })} />
-        <div className="tiny muted" style={{ marginTop: ".25rem" }}>{t("Tap the map to move the pin. Your exact spot and phone are shared only with the provider who accepts.")}</div></div>
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>{t("Tap the map to move the pin. Your exact spot and phone are shared only with the provider who accepts.")}</div>
+        <div className="tiny muted" style={{ marginTop: ".25rem" }}>📍 If you allow location, we also save where your phone is when you send this, to stop fake bookings. It's deleted after 90 days. You can say no and just use the pin. <a href="/policy/privacy" target="_blank">Privacy notice</a></div></div>
       <div className="field"><label htmlFor="ad">{t("Landmark or address (optional)")}</label><input id="ad" placeholder="I-20 WB near exit 470, Pilot fuel island" value={f.address} onChange={set("address")} maxLength={200} /></div>
       <button className="btn-primary btn-block btn-big" disabled={busy || vinBad}>{busy ? t("Sending…") : provider ? t("Send to this provider") : t("Send to nearby providers")}</button>
     </form>
@@ -288,10 +300,10 @@ export function RequestDetail() {
       {active && <CallButton phone={r.provider.phone} />}
       {r.tracking ? <>
         <div className="alert info" style={{ margin: 0 }}>🚚 <b>{r.provider.name}</b> is on the way · about <b>{r.tracking.eta_minutes} min</b> · updated {ago(r.tracking.at)}</div>
-        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#1D4ED8" }, { lat: r.tracking.lat, lng: r.tracking.lng, label: `${r.provider.name} (live)` }]} />
+        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#2F6BFF" }, { lat: r.tracking.lat, lng: r.tracking.lng, label: `${r.provider.name} (live)` }]} />
       </> : <>
         {r.status === "on_the_way" && <div className="small muted">On the way. The live location shows here when the provider shares it.</div>}
-        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#1D4ED8" }, { lat: r.provider.lat, lng: r.provider.lng, label: `${r.provider.name} (base)` }]} />
+        <MapView pins={[{ lat: r.lat, lng: r.lng, label: "Your truck", color: "#2F6BFF" }, { lat: r.provider.lat, lng: r.provider.lng, label: `${r.provider.name} (base)` }]} />
       </>}
     </div>}
 
@@ -474,10 +486,13 @@ export function Receipt() {
       {r.quote?.note && <div className="small"><b>{t("Included:")}</b> {r.quote.note}</div>}
       <hr className="divider" />
       <PriceBreakdown b={r.quote} view="customer" />
+      {r.first_quote_total_cents != null && r.first_quote_total_cents !== r.payment.total_cents && <div className="small" style={{ marginTop: ".4rem" }}>
+        <b>First quote:</b> {usd(r.first_quote_total_cents)} · <b>Paid:</b> {usd(r.payment.total_cents)} ({r.payment.total_cents > r.first_quote_total_cents ? "+" : "−"}{usd(Math.abs(r.payment.total_cents - r.first_quote_total_cents))})</div>}
       {r.payment.refunded_cents > 0 && <div className="row between small bold"><span>Refunded</span><span>−{usd(r.payment.refunded_cents)}</span></div>}
-      <p className="tiny muted">Paid through HeyBigTruck with Protected Payment. Keep this receipt for your records. Questions: contact HeyBigTruck support with the receipt number.</p>
+      <p className="tiny muted">Paid through HeyBigTruck with Protected Payment. Keep this receipt for your records. Questions: contact HeyBigTruck support with the receipt number. See the <Link to="/policy/disputes">Dispute & Refund Policy</Link>.</p>
       <div className="row wrap hide-print"><button className="btn" onClick={() => window.print()}>{t("Print or save as PDF")}</button>
         <a className="btn" href={`/api/customer/requests/${r.id}/receipt.csv`} download>{t("⬇️ Download CSV")}</a></div>
     </div>
   </div>;
 }
+

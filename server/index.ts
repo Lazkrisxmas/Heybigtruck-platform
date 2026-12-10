@@ -6,6 +6,7 @@ import { config } from "./config.ts";
 import { createApp } from "./app.ts";
 import { migrate } from "./migrate.ts";
 import { startSweeper } from "./lib/dispatch.ts";
+import { startPurger } from "./lib/privacy.ts";
 import { startVerificationSweeper } from "./lib/verify.ts";
 import { errorHandler } from "./lib/http.ts";
 import { one } from "./db.ts";
@@ -35,6 +36,7 @@ async function main() {
   }
   app.use(errorHandler);
   startSweeper();
+  startPurger(); // L3: 90-day deletion of phone GPS and device IDs
   startVerificationSweeper();
   app.listen(config.port, "0.0.0.0", () => console.log(`HeyBigTruck (${config.appEnv}${config.demoMode ? ", demo mode" : ""}) on :${config.port}`));
 }

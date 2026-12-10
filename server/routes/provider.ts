@@ -61,6 +61,9 @@ const profileSchema = z.object({
 providerRouter.put("/business", requireProviderRole("owner"), h(async (req, res) => {
   const b = parse(profileSchema, req.body);
   const plan = await one("SELECT pl.* FROM providers p JOIN plans pl ON pl.tier=p.tier WHERE p.id=$1", [pid(req)]);
+  // D1 pilot: with subscriptions off every provider is on the free plan, with no cap on services or area.
+  const pilot = !(await getSettings()).subscriptions_enabled;
+  const radiusCap = pilot ? 500 : plan.radius_miles;
   // D3 pilot: no new Parts / Rental / Financing listings while the switch is off (existing ones can stay).
   if (!(await getSettings()).extra_services_enabled) {
     const had = (await one("SELECT categories FROM providers WHERE id=$1", [pid(req)]))?.categories ?? [];
@@ -73,7 +76,7 @@ providerRouter.put("/business", requireProviderRole("owner"), h(async (req, res)
     const dates = b.policies.map((x) => x.expiresAt).filter(Boolean).sort() as string[];
     if (dates.length) b.insuranceExpiresAt = dates[0]; // the earliest expiry decides when documents lapse (hourly job)
   }
-  if (b.categories.length > plan.max_categories) throw bad(`Your ${plan.name} plan covers ${plan.max_categories} categor${plan.max_categories === 1 ? "y" : "ies"}. Upgrade to add more.`);
+  if (!pilot && b.categories.length > plan.max_categories) throw bad(`Your ${plan.name} plan covers ${plan.max_categories} categor${plan.max_categories === 1 ? "y" : "ies"}. Upgrade to add more.`);
   const files = [...b.photos, b.licenseFile, b.insuranceFile, ...(b.policies ?? []).map((x) => x.fileId)].filter((x): x is number => !!x);
   if (files.length) {
     const own = await one<{ n: number }>("SELECT count(DISTINCT id)::int n FROM files WHERE id = ANY($1) AND owner_id IN (SELECT id FROM users WHERE provider_id=$2)", [files, pid(req)]);
@@ -95,13 +98,19 @@ providerRouter.put("/business", requireProviderRole("owner"), h(async (req, res)
   const docsChanged = policiesChanged || (b.licenseFile && b.licenseFile !== cur.license_file) || (b.insuranceFile && b.insuranceFile !== cur.insurance_file)
     || b.usdot !== cur.usdot || (b.insuranceExpiresAt ?? null) !== (cur.ins ?? null);
   if (b.insuranceExpiresAt && new Date(b.insuranceExpiresAt) < new Date()) throw bad("That insurance has already expired. Upload your current policy.");
+  // Batch 1: docs go to review only when the licence and every insurance this business needs (by its services) are on file.
+  const need = requiredPolicies(b.categories);
+  const haveRows = await q<{ kind: string }>("SELECT kind FROM provider_policies WHERE provider_id=$1 AND file_id IS NOT NULL", [pid(req)]);
+  const has: Record<string, boolean> = Object.fromEntries(haveRows.map((x) => [x.kind, true]));
+  if (b.insuranceFile ?? cur.insurance_file) has.general_liability = true;
+  const docsComplete = !!(b.licenseFile ?? cur.license_file) && need.every((k) => has[k]);
   await q(`UPDATE providers SET name=$1,business_type=$2,categories=$3,about=$4,city=$5,state=$6,lat=$7,lng=$8,radius_miles=$9,open_24_7=$10,hours=$11,
       mobile_service=$12,brands=$13,years_in_business=$14,rate_guide=$15,photos=$16,
       license_file=COALESCE($17,license_file), insurance_file=COALESCE($18,insurance_file), usdot=$20, insurance_expires_at=$21,
-      docs_status = CASE WHEN $22 AND COALESCE($17,license_file) IS NOT NULL AND COALESCE($18,insurance_file) IS NOT NULL THEN 'pending' ELSE docs_status END WHERE id=$19`,
-    [b.name, b.businessType, b.categories, b.about, b.city, b.state, b.lat, b.lng, Math.min(b.radiusMiles, plan.radius_miles), b.open247, b.hours,
+      docs_status = CASE WHEN $22 AND $23 THEN 'pending' ELSE docs_status END WHERE id=$19`,
+    [b.name, b.businessType, b.categories, b.about, b.city, b.state, b.lat, b.lng, Math.min(b.radiusMiles, radiusCap), b.open247, b.hours,
      b.mobileService, b.brands, b.yearsInBusiness, b.rateGuide, b.photos.map((id) => `/api/files/${id}`), b.licenseFile ?? null, b.insuranceFile ?? null, pid(req),
-     b.usdot, b.insuranceExpiresAt ?? null, !!docsChanged]);
+     b.usdot, b.insuranceExpiresAt ?? null, !!docsChanged, docsComplete]);
   if (docsChanged) toAdmins("verification", { providerId: pid(req) });
   // S5: the same USDOT number on two businesses sends both to review; neither takes new jobs until HeyBigTruck clears it.
   if (b.usdot && b.usdot !== cur.usdot) {
@@ -114,7 +123,7 @@ providerRouter.put("/business", requireProviderRole("owner"), h(async (req, res)
     }
   }
   await audit(req.user!.id, "provider.profile_update", `provider:${pid(req)}`);
-  res.json({ ok: true, radiusCapped: b.radiusMiles > plan.radius_miles ? plan.radius_miles : null });
+  res.json({ ok: true, radiusCapped: b.radiusMiles > radiusCap ? radiusCap : null, missingInsurance: need.filter((k) => !has[k]) });
 }));
 
 /** Grab-style feed: requests this business was alerted about that are still open. No customer contact details here. */
@@ -330,7 +339,8 @@ providerRouter.post("/jobs/:id/status", h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/** Fake-request report: flags the customer for admin review (admin can block the phone number). Money disputes go through the Dispute & Refund Policy. */
+/** Report a customer (no-show, abuse, fake job). This flags the customer for admin review (admin can block the phone number).
+ *  Money disputes follow the dispute & refund policy (/policy/disputes), handled by HeyBigTruck, not by this report. */
 providerRouter.post("/jobs/:id/report", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
   const b = parse(z.object({ reason: z.string().trim().min(5).max(1000) }), req.body);
@@ -393,19 +403,30 @@ providerRouter.post("/sms-consent", h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-/* ----- Plan & billing (card only; Stripe test mode is connected later — no real charges) ----- */
+/* ----- Plan & billing (free during the pilot; Stripe test mode is connected later — no real charges) ----- */
 providerRouter.get("/plans", h(async (_req, res) => res.json(await q("SELECT * FROM plans ORDER BY sort"))));
 
 providerRouter.post("/plan", requireProviderRole("owner"), h(async (req, res) => {
   const { tier } = parse(z.object({ tier: z.enum(["basic", "pro", "premium"]) }), req.body);
   // D1 pilot: no subscription, so providers can't buy a level; HeyBigTruck staff set it.
-  if (!(await getSettings()).subscriptions_enabled) throw conflict("During the pilot there's no monthly plan. HeyBigTruck sets your level.");
+  if (!(await getSettings()).subscriptions_enabled) throw new HttpError(409, "Plans are free during the pilot. Paid plans aren't available yet.", "pilot_free");
   const p = await one("SELECT tier, categories FROM providers WHERE id=$1", [pid(req)]);
   const plan = await one("SELECT * FROM plans WHERE tier=$1", [tier]);
   const cats = p.categories.slice(0, plan.max_categories);
   await q("UPDATE providers SET tier=$1, categories=$2, radius_miles=LEAST(radius_miles,$3) WHERE id=$4", [tier, cats, plan.radius_miles, pid(req)]);
   await audit(req.user!.id, "provider.plan_change", `provider:${pid(req)}`, { from: p.tier, to: tier });
   res.json({ ok: true, categoriesTrimmed: p.categories.length > cats.length });
+}));
+
+/* ----- L4: privacy requests (business accounts are handled by staff: jobs, payouts and tax records are involved) ----- */
+providerRouter.post("/data-request", h(async (req, res) => {
+  const b = parse(z.object({ kind: z.enum(["delete", "access"]), note: z.string().trim().max(500).default("") }), req.body);
+  if (await one("SELECT 1 FROM data_requests WHERE user_id=$1 AND kind=$2 AND status='pending'", [req.user!.id, b.kind])) throw conflict("We already have this request. Support will contact you.");
+  const who = await one("SELECT name, company FROM users WHERE id=$1", [req.user!.id]);
+  await q("INSERT INTO data_requests(user_id,kind,who,note) VALUES ($1,$2,$3,$4)", [req.user!.id, b.kind, [who.name, who.company].filter(Boolean).join(", "), b.note]);
+  await audit(req.user!.id, `privacy.request_${b.kind}`, `user:${req.user!.id}`);
+  toAdmins("privacy", {});
+  res.status(201).json({ ok: true });
 }));
 
 /* ----- Team ----- */

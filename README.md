@@ -14,7 +14,7 @@ Three sides, one sign-in. The account type decides which app opens.
 
 1. A customer posts a request. **Quick request** alerts every matching nearby provider; the first to accept gets the job. **Request this provider** goes to one provider and can be turned into a quick request if they don't accept in time.
 2. Urgent (roadside) requests give providers **10 minutes** to accept; planned requests give **24 hours**. Unaccepted requests expire automatically.
-3. Plan tier sets who hears first: Premium at once, Pro after a short delay, Basic after that (delays are editable in Admin → Plans & pricing).
+3. Every matching provider is alerted at the same moment. A paid plan never buys an earlier alert or a higher place in search.
 4. Before accepting, providers see the job, the distance and a rough area only. **The customer's phone and exact location unlock only for the provider who accepts.**
 5. The provider updates the status (on the way, in progress, done), can call the customer, chat, get directions, and report a fake request; admin can block the phone number. Money problems on paid jobs follow the **Dispute & Refund Policy** (`/policy/disputes`).
 6. The provider sends a **quote** in the app. The customer sees the **all-in total first**, then the provider's price, the HeyBigTruck platform service fee and any discount, and **approves and pays with Protected Payment** (card, Apple Pay, Google Pay, bank/ACH, fleet money code, or split), or taps **Send to dispatcher** so the fleet pays from a one-time link. A job can only be marked done after it is paid. (Never call it "escrow".)
@@ -133,4 +133,4 @@ From the 50-scenario stress test. Every signal lands in **Admin > Risk** with po
 | H16 | Fleet money codes (Comdata, EFS, WEX) and split payment. Always "waiting for check"; only Owner/Finance see the full code; it's wiped after the decision; rejected codes reopen the quote. | Admin → Payments |
 | H17 | Urgent-request texts to provider owners/dispatchers who accepted the exact TCPA wording; every text logged (Admin → Texts sent). Live needs Twilio + A2P 10DLC. | `server/lib/sms.ts` |
 | H18 | Spanish for customer screens, pay page, sign-in and navigation (toggle on sign-in and Account). Provider/admin stay English. Native-speaker check needed. | `client/src/i18n.ts` |
-| H19 | FMCSA lookup by USDOT from the verification queue. Without `FMCSA_WEBKEY` the result is a labelled demo (USDOT ending in 0 = not allowed to operate). | `server/lib/fmcsa.ts` |
+| H19 | Replaced (C2, Kris 2026-12-10): no FMCSA key or login. Staff open the public FMCSA SAFER snapshot from the verification queue ("Check on FMCSA SAFER ↗") and check it by hand. | `client/src/pages/admin/Trust.tsx` |
