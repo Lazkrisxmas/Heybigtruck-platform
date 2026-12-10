@@ -86,74 +86,76 @@ const ul = { margin: ".25rem 0", paddingLeft: "1.1rem" };
 export function PrivacyPolicy() {
   return <PublicShell>
     <h1>Privacy notice</h1>
-    <p className="small muted">Last updated {UPDATED}. Pilot version for Dallas–Fort Worth. We'll tell you in the app before any important change.</p>
+    <p className="small muted">Effective date: {UPDATED}. This notice applies to the {brand.name} pilot in the Dallas–Fort Worth area. We will notify you in the app before any material change takes effect.</p>
     <div className="card stack">
-      <p className="small" style={{ margin: 0 }}><b>The short version:</b> we collect what we need to get your truck fixed and paid for safely. We don't sell your data. We don't share it for advertising. We don't use ad or tracking cookies. You can download or delete your data from the Account page.</p>
+      <Section title="Overview">
+        <p style={{ margin: ".25rem 0" }}>{brand.name} collects only the information needed to connect you with a provider, process payment and keep the service safe. We do not sell personal data, share it for targeted advertising, or use advertising or tracking cookies. You may download or delete your data at any time from the Account page.</p>
+      </Section>
 
-      <Section title="What we collect">
+      <Section title="What data we collect">
         <ul style={ul}>
-          <li><b>Account:</b> your name, mobile number and company. For businesses, also email, team members, business details, license, insurance papers and USDOT number.</li>
-          <li><b>Jobs:</b> the service you need, truck details (type, year, make, model, VIN, unit #), what's wrong, photos you add, chat messages, quotes, reviews and receipts.</li>
-          <li><b>Location:</b> the map pin and landmark you choose for the truck. If you allow it, your phone's location when you send a request, so we can catch fake bookings. For providers: live location while driving to a job, and location and time on arrival and truck photos.</li>
-          <li><b>Payments:</b> the amount, the card brand and the last 4 digits. Our payment processor handles full card numbers; we never see or store them. If a dispatcher pays by link, we keep the name they enter.</li>
-          <li><b>Optional profile:</b> ZIP code, fleet size, repair spending and language. Only if you tick the consent box.</li>
-          <li><b>Security:</b> scrambled (hashed) device and network IDs, sign-in records and fraud-check results.</li>
+          <li><b>Account information:</b> your name, mobile number and company. For business accounts, also email address, team members, business details, license, insurance documents and USDOT number.</li>
+          <li><b>Job information:</b> the service requested, vehicle details (type, year, make, model, VIN and unit number), the problem description, photos you upload, chat messages, quotes, reviews and receipts.</li>
+          <li><b>Location information:</b> the map pin and landmark you select for the vehicle and, with your device permission, your phone's location at the time you submit a request, which we use to detect fraudulent bookings. For providers, live location while traveling to a job, and the location and time recorded with arrival and vehicle photos.</li>
+          <li><b>Payment information:</b> the amount, card brand and last four digits. Full card numbers are handled by our payment processor; we do not receive or store them. When a third party pays through a pay link, we record the name they provide.</li>
+          <li><b>Optional profile information:</b> ZIP code, fleet size, repair spending and preferred language, collected only with your consent.</li>
+          <li><b>Security information:</b> hashed device and network identifiers, sign-in records and fraud-prevention results.</li>
         </ul>
       </Section>
 
-      <Section title="How we use it">
+      <Section title="How we use your data">
         <ul style={ul}>
-          <li>To send your request to nearby providers, and connect you with the one who accepts.</li>
-          <li>To take payment, send receipts and handle disputes and refunds.</li>
-          <li>To keep people safe: we check for fake accounts and bookings, look-alike links, and requests to pay outside the app (our system scans chat messages for this). Staff review anything flagged. We never block someone automatically without staff review during the pilot.</li>
-          <li>To send sign-in codes and job updates by text (see "Text messages" below).</li>
-          <li>To improve the service, using combined numbers (for example, jobs per week). Not to build ad profiles.</li>
+          <li>To send your request to nearby providers and connect you with the provider who accepts it.</li>
+          <li>To process payments, issue receipts, and resolve disputes and refunds.</li>
+          <li>To protect users and prevent fraud, including detecting fake accounts and bookings, deceptive links and requests to pay outside the app. Our systems review in-app chat messages for these purposes. Flagged activity is reviewed by our staff, and during the pilot no account is blocked without staff review.</li>
+          <li>To send sign-in codes and job updates by text message (see "Text messages" below).</li>
+          <li>To improve our service using aggregated information, such as jobs per week. We do not build advertising profiles.</li>
         </ul>
       </Section>
 
-      <Section title="Who sees it">
+      <Section title="Who sees your data">
         <ul style={ul}>
-          <li><b>Providers:</b> before accepting, only the area, truck and problem. The provider who accepts sees your exact spot, name and phone.</li>
-          <li><b>Whoever you send a pay link to:</b> the job, truck, provider and price. Never your location or phone.</li>
-          <li><b>The public:</b> reviews show your first name only.</li>
-          <li><b>Our service companies:</b> hosting, database, payments and text messages, only to run {brand.name}, under contract.</li>
-          <li><b>The law:</b> when a valid legal request requires it, or to protect someone's safety.</li>
+          <li><b>Providers:</b> before a job is accepted, providers see only the general area, vehicle and problem. The provider who accepts the job sees your exact location, name and phone number.</li>
+          <li><b>Pay link recipients:</b> the person you send a pay link to sees the job, vehicle, provider and price, but not your location or phone number.</li>
+          <li><b>The public:</b> published reviews show your first name only.</li>
+          <li><b>Service providers:</b> companies that provide hosting, database, payment and text-message services to {brand.name}, under contract and only to operate our service.</li>
+          <li><b>Legal and safety:</b> when required by a valid legal request, or when necessary to protect the safety of any person.</li>
         </ul>
         <p style={{ margin: ".25rem 0" }}>We do not sell personal data. We do not share it for targeted advertising.</p>
       </Section>
 
-      <Section title="How long we keep it">
+      <Section title="How long we keep your data">
         <ul style={ul}>
-          <li>Phone location at request time, and device and network IDs: deleted after 90 days.</li>
-          <li>A provider's live location: deleted when the trip ends.</li>
-          <li>Job, payment and dispute records: kept as long as tax, payment and dispute rules require, without your name once you delete your account.</li>
-          <li>Blocked phone numbers: kept to stop repeat fraud.</li>
+          <li>Phone location recorded at request time, and device and network identifiers: deleted after 90 days.</li>
+          <li>Provider live location: deleted when the trip ends.</li>
+          <li>Job, payment and dispute records: retained for as long as tax, payment and dispute requirements apply. If you delete your account, these records are kept without your name.</li>
+          <li>Blocked phone numbers: retained to prevent repeat fraud.</li>
         </ul>
       </Section>
 
-      <Section title="Your choices and rights">
+      <Section title="Your data choices and rights">
         <ul style={ul}>
-          <li><b>Download your data</b> or <b>delete your account</b> from the Account page. Businesses can ask from the Account page too, and staff will reply.</li>
-          <li><b>Correct</b> your details in the app, or ask support.</li>
-          <li>Turn off location in your phone settings. You can still drop a pin on the map.</li>
-          <li>Texas residents and residents of other states with privacy laws can access, correct, delete and get a copy of their data. You can also opt out of sale, targeted ads and profiling, though we don't do any of these. We answer within 45 days. If we say no, you can appeal by replying to our answer. If the appeal is denied, you can contact your state Attorney General.</li>
+          <li><b>Access and deletion:</b> download your data or delete your account from the Account page. Business accounts may submit these requests from the Account page, and our staff will respond.</li>
+          <li><b>Correction:</b> update your details in the app or contact support.</li>
+          <li><b>Location:</b> you may turn off location access in your phone settings and place the map pin manually.</li>
+          <li><b>State privacy rights:</b> residents of Texas and other states with consumer privacy laws may request access to, correction of, deletion of, and a portable copy of their personal data, and may opt out of the sale of personal data, targeted advertising and profiling. We do not engage in any of these activities. We respond to requests within 45 days. If we decline a request, you may appeal by replying to our response; if the appeal is denied, you may contact your state Attorney General.</li>
         </ul>
       </Section>
 
       <Section title="Text messages">
-        <p style={{ margin: ".25rem 0" }}>When you sign up with your mobile number, you agree to get sign-in codes and messages about your jobs. We don't send marketing texts unless you separately agree. Message and data rates may apply. Reply STOP to stop and HELP for help.</p>
+        <p style={{ margin: ".25rem 0" }}>By registering with your mobile number, you agree to receive sign-in codes and messages about your jobs. We do not send marketing text messages without your separate consent. Message and data rates may apply. Reply STOP to opt out or HELP for assistance.</p>
       </Section>
 
       <Section title="Security">
-        <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and scrambled tokens. Staff access depends on their role, and every staff action is logged. If a breach affects your personal data, we'll tell you as the law requires.</p>
+        <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and hashed tokens. Staff access is limited by role, and staff actions are logged. If a security incident affects your personal data, we will notify you as required by law.</p>
       </Section>
 
       <Section title="Children">
-        <p style={{ margin: ".25rem 0" }}>{brand.name} is for adults running or driving trucks. It isn't meant for anyone under 18.</p>
+        <p style={{ margin: ".25rem 0" }}>{brand.name} is intended for adults who operate or drive commercial vehicles. It is not directed to anyone under 18.</p>
       </Section>
 
       <Section title="Contact">
-        <p style={{ margin: ".25rem 0" }}>Questions or requests: {brand.supportEmail}.</p>
+        <p style={{ margin: ".25rem 0" }}>For questions or privacy requests, contact {brand.supportEmail}.</p>
       </Section>
     </div>
     <p className="tiny muted" style={{ marginTop: "1rem" }}>See also: <Link to="/policy/terms">Pilot terms</Link> · <Link to="/policy/disputes">Dispute & refund policy</Link></p>
