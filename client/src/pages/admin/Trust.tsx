@@ -39,7 +39,7 @@ export function Verification() {
     <h2>Business documents waiting ({data?.docs?.length ?? 0})</h2>
     {!data?.docs?.length ? <Empty icon="📄" title="Nothing waiting" /> : <div className="table-wrap"><table className="table"><thead><tr><th>Business</th><th>USDOT</th><th>GL insurance until</th><th>Files</th><th></th></tr></thead><tbody>
       {data.docs.map((p: any) => <tr key={p.id}><td><Link to={`/providers/${p.id}`}>{p.name}</Link><div className="tiny muted">{p.city}, {p.state}</div></td>
-        <td>{p.usdot || "—"}</td><td>{p.insurance_expires_at ? new Date(p.insurance_expires_at).toLocaleDateString() : "—"}</td>
+        <td>{p.usdot ? <>{p.usdot}<br /><a className="tiny" href={`https://safer.fmcsa.dot.gov/query.asp?searchtype=ANY&query_type=queryCarrierSnapshot&query_param=USDOT&query_string=${encodeURIComponent(p.usdot)}`} target="_blank" rel="noreferrer">Check on FMCSA SAFER ↗</a></> : "—"}</td><td>{p.insurance_expires_at ? new Date(p.insurance_expires_at).toLocaleDateString() : "—"}</td>
         <td className="small">{p.license_file ? <a href={`/api/files/${p.license_file}`} target="_blank" rel="noreferrer">License</a> : "License missing"}
           {(p.required_insurance ?? ["general_liability"]).map((k: string) => {
             const file = ({ general_liability: p.insurance_file, garagekeepers: p.garagekeepers_file, on_hook: p.on_hook_file } as any)[k];

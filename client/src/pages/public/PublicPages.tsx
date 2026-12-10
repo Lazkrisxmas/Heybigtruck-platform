@@ -165,39 +165,39 @@ export function PrivacyPolicy() {
 /** L2: pilot terms. Short, plain, attorney review pending. */
 export function TermsPage() {
   return <PublicShell>
-    <h1>Pilot terms</h1>
-    <p className="small muted">Last updated {UPDATED}. These apply during the Dallas–Fort Worth pilot. Full Terms of Service will replace them before launch.</p>
+    <h1>Pilot terms of use</h1>
+    <p className="small muted">Effective date: {UPDATED}. These terms apply to the {brand.name} pilot in the Dallas–Fort Worth area. Full Terms of Service will replace them before general launch, and we will notify you in the app before any material change takes effect.</p>
     <div className="card stack">
-      <Section title="What HeyBigTruck is">
-        <p style={{ margin: ".25rem 0" }}>We find the fix. We don't own the shops. {brand.name} connects truck owners and drivers with independent repair, tire and towing providers. Each provider does the work and is responsible for it.</p>
+      <Section title="Overview">
+        <p style={{ margin: ".25rem 0" }}>{brand.name} is a marketplace that connects truck owners, drivers and fleets with independent repair, tire and towing providers. By creating an account or using the service, you agree to these terms, our <Link to="/policy/privacy">privacy notice</Link> and our <Link to="/policy/disputes">dispute and refund policy</Link>.</p>
       </Section>
-      <Section title="Prices and payment">
+      <Section title="Our role">
+        <p style={{ margin: ".25rem 0" }}>{brand.name} does not own repair shops or tow companies and does not perform repair, tire or towing work. Each provider is an independent business and is solely responsible for the work it performs, its pricing, and its compliance with applicable laws and licensing requirements.</p>
+      </Section>
+      <Section title="Pricing and payment">
         <ul style={ul}>
-          <li>The provider sets the price. Every quote shows the all-in total, including our service fee, before you approve it.</li>
-          <li>A price change needs a new quote that you approve in the app.</li>
-          <li>Pay in the app to get a receipt, the job record and our <Link to="/policy/disputes">dispute & refund policy</Link>. Payments outside the app aren't protected.</li>
-          <li>During the pilot, providers pay no plan fee.</li>
+          <li>Providers set their own prices. Each quote shows the total price, including the {brand.name} service fee, before you approve it.</li>
+          <li>Any price change requires a new quote that you approve in the app.</li>
+          <li>Payments made in the app include a receipt, a job record and access to our dispute and refund policy. Payments made outside the app are not covered.</li>
+          <li>Providers are not charged a plan fee during the pilot.</li>
         </ul>
       </Section>
-      <Section title="Safety checks">
-        <p style={{ margin: ".25rem 0" }}>To stop fraud and protect payments, we check sign-ins, locations and photos. We also scan in-app chat for phone numbers, outside payment links and look-alike links. Flagged activity goes to staff for review. We may limit or block an account that breaks these terms.</p>
+      <Section title="Safety and fraud prevention">
+        <p style={{ margin: ".25rem 0" }}>To protect users and payments, we review sign-in activity, locations and photos, and our systems review in-app chat messages for phone numbers, outside payment requests and deceptive links. Flagged activity is reviewed by our staff. We may limit, suspend or close an account that violates these terms.</p>
       </Section>
-      <Section title="Your account">
+      <Section title="Account responsibilities">
         <ul style={ul}>
-          <li>Give true details. Keep your phone and sign-in codes to yourself.</li>
-          <li>Providers must keep a valid license and the insurance their services need: general liability, plus Garagekeepers for repair and tires, and On-hook for towing.</li>
-          <li>Don't post fake requests, fake reviews or someone else's truck photos.</li>
-          <li>You can delete your account at any time from the Account page.</li>
+          <li>Provide accurate information and keep your phone and sign-in codes secure.</li>
+          <li>Providers must hold a valid business license and the insurance required for their services: general liability for all providers, Garagekeepers coverage for repair and tire services, and On-hook coverage for towing.</li>
+          <li>Do not submit false requests, false reviews, or photos of vehicles you do not operate.</li>
+          <li>You may delete your account at any time from the Account page.</li>
         </ul>
       </Section>
-      <Section title="Texts">
-        <p style={{ margin: ".25rem 0" }}>By signing up with a mobile number you agree to get sign-in codes and job updates by text. Message and data rates may apply. Reply STOP to stop and HELP for help.</p>
-      </Section>
-      <Section title="Privacy">
-        <p style={{ margin: ".25rem 0" }}>How we handle your data is in our <Link to="/policy/privacy">privacy notice</Link>.</p>
+      <Section title="Text messages">
+        <p style={{ margin: ".25rem 0" }}>By registering with your mobile number, you agree to receive sign-in codes and messages about your jobs. Message and data rates may apply. Reply STOP to opt out or HELP for assistance.</p>
       </Section>
       <Section title="Contact">
-        <p style={{ margin: ".25rem 0" }}>{brand.supportEmail}</p>
+        <p style={{ margin: ".25rem 0" }}>For questions about these terms, contact {brand.supportEmail}.</p>
       </Section>
     </div>
   </PublicShell>;

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { post, put, del, usd, when } from "../../api";
+import { api, post, put, del, usd, when } from "../../api";
 import { useApi } from "../../hooks";
 import { useAuth } from "../../auth";
 import { TRUCK_TYPES } from "../../../../shared/constants";
@@ -97,8 +97,14 @@ function TruckForm({ initial, onSave, label }: { initial: typeof blankTruck; onS
       <div className="field grow"><label htmlFor="tm">Make</label><input id="tm" value={f.make} onChange={set("make")} /></div>
       <div className="field grow"><label htmlFor="tmo">Model</label><input id="tmo" value={f.model} onChange={set("model")} /></div>
     </div>
-    <div className="field"><label htmlFor="tv">VIN (optional)</label><input id="tv" maxLength={17} style={{ textTransform: "uppercase" }} value={f.vin} onChange={set("vin")} />
-      <div className="tiny muted">17 characters, on the dash or door frame. Helps mechanics bring the right parts.</div></div>
+    <div className="field"><label htmlFor="tv">VIN (optional)</label>
+      <div className="row" style={{ gap: ".5rem" }}><input id="tv" maxLength={17} style={{ textTransform: "uppercase" }} value={f.vin} onChange={set("vin")} />
+        <Action className="btn btn-sm" disabled={f.vin.trim().length !== 17} run={async () => {
+          try { setErr(null); const v = await api<any>(`/customer/vin/${encodeURIComponent(f.vin.trim().toUpperCase())}`);
+            setF({ ...f, vin: v.vin, year: f.year || (v.year ? String(v.year) : ""), make: f.make || v.make, model: f.model || v.model });
+            toast(v.warning ? `Decoded, but check the VIN: ${v.warning}` : `Found: ${[v.year, v.make, v.model].filter(Boolean).join(" ")}`);
+          } catch (e: any) { setErr(e.message); } }}>Look up</Action></div>
+      <div className="tiny muted">17 characters, on the dash or door frame. "Look up" fills the year, make and model from the U.S. government (NHTSA) vehicle database.</div></div>
     <div className="field"><label htmlFor="tmi">Miles per year (about)</label><input id="tmi" type="number" value={f.milesPerYear} onChange={set("milesPerYear")} /></div>
     <div className="field"><label>Photo (optional)</label><PhotoUpload value={f.photos} max={1} onChange={(ids) => setF({ ...f, photos: ids })} /></div>
     <Action className="btn btn-primary" run={async () => { try { setErr(null); await onSave(f); } catch (e: any) { setErr(e.message); } }}>{label}</Action>
@@ -137,9 +143,17 @@ export function TruckDetail() {
       : <div className="card stack">
         {t.photo_id && <img src={`/api/files/${t.photo_id}`} alt="" style={{ width: "100%", borderRadius: 10, maxHeight: 220, objectFit: "cover" }} />}
         <div className="small"><b>{t.truck_type}</b>{t.vin && <> · VIN {t.vin}</>}{t.miles_per_year != null && <> · {t.miles_per_year.toLocaleString()} mi/yr</>}</div>
+        {t.vin_decoded && <div className="small" style={{ background: "var(--bg)", borderRadius: 8, padding: ".5rem .65rem" }}>
+          <div className="bold">From the VIN (NHTSA)</div>
+          {[["Model", [t.vin_decoded.year, t.vin_decoded.make, t.vin_decoded.model, t.vin_decoded.series].filter(Boolean).join(" ")], ["Body", t.vin_decoded.bodyClass],
+            ["Weight class", t.vin_decoded.gvwr], ["Engine", [t.vin_decoded.engine, t.vin_decoded.fuel].filter(Boolean).join(" · ")]]
+            .filter(([, v]) => v).map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
+          {t.vin_decoded.warning && <div className="tiny" style={{ color: "var(--warn)" }}>⚠️ {t.vin_decoded.warning}</div>}</div>}
         <div className="row"><button className="btn btn-sm" onClick={() => setEditing(true)}>Edit</button>
+          {t.vin && !t.vin_decoded && <Action className="btn btn-sm" run={async () => { await post(`/customer/trucks/${t.id}/decode-vin`); toast("VIN decoded"); reload(); }}>Decode VIN</Action>}
           <Action className="btn btn-sm" confirm="Delete this truck and its reminders?" run={async () => { await del(`/customer/trucks/${t.id}`); nav("/trucks"); }}>Delete</Action></div>
       </div>}
+    <Recalls truck={t} />
     <h2>Service reminders</h2>
     {!t.reminders.length ? <p className="small muted">No reminders yet.</p> : <div className="list">{t.reminders.map((r: any) => <div key={r.id} className="card tight row between">
       <div><div className="bold" style={r.done_at ? { textDecoration: "line-through", color: "var(--muted)" } : {}}>{r.title}</div>
@@ -215,3 +229,30 @@ export function SafeSpot() {
   </div>;
 }
 
+
+/** Batch 2 (Z2): recalls for this year/make/model from NHTSA. "May apply": only the maker or NHTSA can confirm one is open on this exact truck. */
+function Recalls({ truck }: { truck: any }) {
+  const [state, setState] = useState<{ loading?: boolean; err?: string; data?: any }>({});
+  const ready = truck.year && truck.make && truck.model;
+  return <div className="card stack" style={{ marginTop: ".75rem" }}>
+    <div className="row between"><h3 style={{ margin: 0 }}>Safety recalls</h3>
+      {ready && <button className="btn btn-sm" disabled={state.loading} onClick={async () => {
+        setState({ loading: true });
+        try { setState({ data: await api(`/customer/trucks/${truck.id}/recalls`) }); } catch (e: any) { setState({ err: e.message }); }
+      }}>{state.loading ? "Checking…" : state.data ? "Check again" : "Check recalls"}</button>}</div>
+    {!ready && <div className="small muted">Add the year, make and model (or decode the VIN) to check recalls.</div>}
+    {state.err && <div className="alert warn small">{state.err}</div>}
+    {state.data && (!state.data.recalls.length
+      ? <div className="alert ok small">No recalls found for the {state.data.year} {state.data.make} {state.data.model}.</div>
+      : <>
+        <div className="small"><b>{state.data.recalls.length}</b> recall{state.data.recalls.length === 1 ? "" : "s"} for the {state.data.year} {state.data.make} {state.data.model} <b>may apply</b> to this truck.</div>
+        <div className="list">{state.data.recalls.map((r: any) => <details key={r.campaign} className="card tight">
+          <summary className="small"><b>{r.component || "Recall"}</b> · {r.campaign}{r.parkIt ? <span className="badge bad" style={{ marginLeft: ".4rem" }}>Park it</span> : null}</summary>
+          <div className="small" style={{ marginTop: ".4rem" }}>{r.summary}</div>
+          {r.consequence && <div className="small" style={{ marginTop: ".3rem" }}><b>Risk:</b> {r.consequence}</div>}
+          {r.remedy && <div className="small" style={{ marginTop: ".3rem" }}><b>Fix:</b> {r.remedy}</div>}
+        </details>)}</div>
+      </>)}
+    <div className="tiny muted">Source: NHTSA (U.S. Department of Transportation). Recalls are listed by year, make and model, so not every one applies to every truck. To confirm a recall is open on your truck, check the VIN at nhtsa.gov/recalls or ask a dealer. Recall repairs are usually free at an authorized dealer.</div>
+  </div>;
+}

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { decodeVin, recallsFor } from "../lib/nhtsa.ts";
 import { z } from "zod";
 import { one, q } from "../db.ts";
 import { bad, forbidden, h, notFound, parse } from "../lib/http.ts";
@@ -113,6 +114,22 @@ freeRouter.post("/trucks/:id/reminders/:rid/done", h(async (req, res) => {
   const r = await one("UPDATE truck_reminders SET done_at=now() WHERE id=$1 AND truck_id=$2 AND done_at IS NULL RETURNING *", [id(req.params.rid), t.id]);
   if (!r) throw notFound("Reminder not found.");
   res.json(r);
+}));
+
+/* ---- Batch 2: VIN decoder (Z1) and recall check (Z2), public NHTSA data, no login ---- */
+freeRouter.get("/vin/:vin", h(async (req, res) => { res.json(await decodeVin(String(req.params.vin))); }));
+freeRouter.post("/trucks/:id/decode-vin", h(async (req, res) => {
+  const t = await ownTruck(id(req.params.id), req.user!.id);
+  if (!t.vin) throw bad("Add the VIN first.");
+  const v = await decodeVin(t.vin);
+  // Fill only empty fields: never overwrite what the owner typed.
+  res.json(await one(`UPDATE customer_trucks SET vin_decoded=$2, year=COALESCE(year,$3), make=CASE WHEN make='' THEN $4 ELSE make END,
+      model=CASE WHEN model='' THEN $5 ELSE model END WHERE id=$1 RETURNING *`, [t.id, JSON.stringify(v), v.year, v.make, v.model]));
+}));
+freeRouter.get("/trucks/:id/recalls", h(async (req, res) => {
+  const t = await ownTruck(id(req.params.id), req.user!.id);
+  if (!t.year || !t.make || !t.model) throw bad("Add the year, make and model (or decode the VIN) to check recalls.");
+  res.json({ year: t.year, make: t.make, model: t.model, recalls: await recallsFor(t.year, t.make, t.model) });
 }));
 
 /* ---- D1 Tow Bill Check ---- */
