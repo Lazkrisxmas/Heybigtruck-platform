@@ -58,6 +58,7 @@ export const POLL_OPTIONAL: PollQuestion[] = [
 export const REFERRAL_JUMP = 5;
 
 /** The consent wording shown next to each box. Stored with every sign-up. Changing it bumps the version. */
-export const CONSENT_VERSION = "2026-12-05";
-export const CONSENT_SMS = "Text me launch news and my spot on the list. Message and data rates may apply. Reply STOP to opt out.";
-export const CONSENT_EMAIL = "Email me launch news and early access.";
+export const CONSENT_VERSION = "2026-12-11";
+/** LP3 (approved 2026-12-11): full text-message consent. Optional, unticked, separate from joining. Carrier (A2P 10DLC) and TCPA wording. */
+export const CONSENT_SMS = "I agree to receive text messages from HeyBigTruck about the waitlist, launch updates and service availability. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of joining. We will not share mobile information with third parties for promotional or marketing purposes.";
+export const CONSENT_EMAIL = "I agree to receive emails from HeyBigTruck about the waitlist and launch. Unsubscribe any time.";

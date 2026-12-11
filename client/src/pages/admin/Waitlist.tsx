@@ -37,7 +37,7 @@ function SettingsCard({ s, reload }: { s: any; reload: () => void }) {
     <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Launch metro name</span><input value={f.metro_name} onChange={(e) => setF({ ...f, metro_name: e.target.value })} /></label>
     <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Metro ZIP prefixes (first 3 digits)</span><input value={f.metro_zip3} onChange={(e) => setF({ ...f, metro_zip3: e.target.value })} />
       <span className="tiny muted">Default is the Dallas–Fort Worth area (LIKELY close; check edge suburbs before relying on it).</span></label>
-    <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Line above the headline</span><input placeholder="e.g. Beta in Dallas–Fort Worth, March 2027" value={f.beta_text} onChange={(e) => setF({ ...f, beta_text: e.target.value })} maxLength={120} />
+    <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Line above the headline</span><input placeholder="Empty = Launching soon. Don't name a city (Dec 10 decision)." value={f.beta_text} onChange={(e) => setF({ ...f, beta_text: e.target.value })} maxLength={120} />
       <span className="tiny muted">Leave empty to show "Launching first in {f.metro_name}". Only add a date you're sure of.</span></label>
     <div className="row wrap" style={{ gap: "1rem" }}>
       <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Founding Provider goal</span><input type="number" min={1} style={{ width: 110 }} value={f.provider_goal} onChange={(e) => setF({ ...f, provider_goal: e.target.value })} /></label>
@@ -46,6 +46,25 @@ function SettingsCard({ s, reload }: { s: any; reload: () => void }) {
     <label className="check"><input type="checkbox" checked={f.show_counts} onChange={(e) => setF({ ...f, show_counts: e.target.checked })} /> Show live counters on the public page (real numbers only, once past the threshold)</label>
     <div><button className="btn-primary" onClick={save}>Save settings</button></div>
   </div>;
+}
+
+/* LP11: questions sent from the public page's "Ask us a question" form. Staff answer by email or text, then mark them answered. */
+function Questions() {
+  const qs = useApi<any[]>("/admin/waitlist/questions");
+  const set = async (id: number, body: object) => { try { await post(`/admin/waitlist/questions/${id}`, body); qs.reload(); } catch (e: any) { toast(e.message); } };
+  const open = (qs.data ?? []).filter((x) => x.status === "new").length;
+  return <>
+    <h2>Questions from the website {open ? <span className="badge">{open} new</span> : null}</h2>
+    {qs.error ? <ErrorBox error={qs.error} /> : !qs.data ? <Loading rows={1} /> : !qs.data.length ? <Empty title="No questions yet" /> :
+      <div className="list">{qs.data.map((x) => <div key={x.id} className="card tight stack" style={{ gap: ".3rem" }}>
+        <div className="row between wrap"><b>{x.name}</b><span className="tiny muted">{x.side === "provider" ? "Shop / tow" : "Driver / fleet"} · {x.lang.toUpperCase()} · {ago(x.created_at)}</span></div>
+        <div className="small">{x.question}</div>
+        <div className="tiny">Reply to: <b>{x.contact}</b></div>
+        <div className="row wrap">{x.status === "new"
+          ? <><Action className="btn small" run={() => set(x.id, { status: "answered" })}>Mark answered</Action><Action className="btn small" run={() => set(x.id, { status: "spam" })}>Spam</Action></>
+          : <span className="tiny muted">Answered</span>}</div>
+      </div>)}</div>}
+  </>;
 }
 
 export function Waitlist() {
@@ -84,6 +103,7 @@ export function Waitlist() {
           {!s.wishes.length ? <div className="tiny muted">No answers yet</div> : <ul className="small" style={{ margin: ".4rem 0 0", paddingLeft: "1.1rem" }}>{s.wishes.map((w: any, i: number) => <li key={i}>{w.wish} <span className="tiny muted">· {w.name}, {ago(w.created_at)}</span></li>)}</ul>}</div>
       </div>
     </>}
+    <Questions />
     <h2>Sign-ups</h2>
     <div className="row wrap" style={{ marginBottom: ".75rem" }}>
       <select aria-label="Side" value={side} onChange={(e) => setSide(e.target.value as any)}><option value="all">Everyone</option><option value="client">Drivers & fleets</option><option value="provider">Providers</option></select>

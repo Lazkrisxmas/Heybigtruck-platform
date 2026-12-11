@@ -14,10 +14,14 @@ const OPEN = new Set(["/gate", "/api/health", "/icon.svg", "/icon-192.png", "/ic
  * W8: the public waitlist page sits outside the demo lock. Only its own page, its API and the exact
  * script/style files its HTML loads are open; the app, its data and its other bundles stay locked.
  */
-export const PUBLIC_PAGES = new Set(["/waitlist", "/waitlist/privacy", "/waitlist.html", "/robots.txt"]);
+export const POLICY_PAGES = ["/policy/privacy", "/policy/terms", "/policy/disputes"];
+// LP2: the formal policies are public too (linked from the landing page footer), served by their own small bundle (policy.html).
+export const PUBLIC_PAGES = new Set(["/waitlist", "/waitlist/privacy", "/waitlist.html", "/policy.html", "/robots.txt", ...POLICY_PAGES]);
 const publicAssets = new Set<string>();
 export function allowPublicAssets(paths: string[]) { paths.forEach((p) => publicAssets.add(p)); }
-export const isPublicPath = (p: string) => PUBLIC_PAGES.has(p) || p.startsWith("/api/waitlist/") || publicAssets.has(p) || OPEN.has(p);
+// Font files are referenced from CSS, not from the HTML, and hold nothing private.
+const FONT = /^\/assets\/[\w.-]+\.(woff2?|ttf)$/;
+export const isPublicPath = (p: string) => PUBLIC_PAGES.has(p) || p.startsWith("/api/waitlist/") || publicAssets.has(p) || OPEN.has(p) || FONT.test(p);
 
 /**
  * PUBLIC_SITE_HOSTS (e.g. "heybigtruck.com,www.heybigtruck.com"): on those hosts the server is ONLY the public

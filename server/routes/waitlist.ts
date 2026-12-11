@@ -5,6 +5,7 @@ import { z } from "zod";
 import { one, q } from "../db.ts";
 import { HttpError, h, notFound, parse } from "../lib/http.ts";
 import { audit, normalizePhone, requireAdminRole, sha256 } from "../lib/auth.ts";
+import { recallsFor } from "../lib/nhtsa.ts";
 import {
   CLIENT_ROLES, CONSENT_EMAIL, CONSENT_SMS, CONSENT_VERSION, POLL, POLL_OPTIONAL, PROVIDER_ROLES, REFERRAL_JUMP, WAITLIST_SERVICES, type Side,
 } from "../../shared/waitlist.ts";
@@ -57,7 +58,8 @@ waitlistPublic.get("/stats", h(async (_req, res) => {
   // No numbers leave the server until the owner switches counters on AND real sign-ups pass the threshold.
   const show = s.show_counts && c.total >= s.count_threshold;
   res.set("Cache-Control", "public, max-age=60");
-  res.json({ metroName: s.metro_name, providerGoal: s.provider_goal, betaText: s.beta_text, show,
+  // LP17: the public page names no city, so the metro name is not sent. LP12: cookieless analytics token, if set.
+  res.json({ providerGoal: s.provider_goal, betaText: s.beta_text, show, analyticsToken: process.env.CF_WEB_ANALYTICS_TOKEN || null,
     ...(show ? { metroProviders: c.metro_providers, metroClients: c.metro_clients } : {}) });
 }));
 
@@ -139,6 +141,41 @@ waitlistPublic.post("/poll", h(async (req, res) => {
   res.json(await status(id));
 }));
 
+/* LP5: free recall check by year / make / model. Public NHTSA data; nothing about the visitor is stored (answers are cached by vehicle). */
+const recallLimit = rateLimit({ windowMs: 10 * 60_000, limit: Number(process.env.RECALL_RATE_LIMIT ?? 30), standardHeaders: "draft-7", legacyHeaders: false,
+  message: { error: "Too many look-ups from this connection. Try again in a few minutes.", code: "rate_limited" } });
+waitlistPublic.get("/recalls", recallLimit, h(async (req, res) => {
+  const thisYear = new Date().getFullYear() + 1;
+  const b = parse(z.object({
+    year: z.coerce.number().int().min(1950, "Enter a model year").max(thisYear, "Enter a model year"),
+    make: z.string().trim().min(2, "Enter the make, e.g. Freightliner").max(40).regex(/^[\w .&'-]+$/, "Use letters and numbers only"),
+    model: z.string().trim().min(1, "Enter the model, e.g. Cascadia").max(40).regex(/^[\w .&'/-]+$/, "Use letters and numbers only"),
+  }), req.query);
+  const rows = await recallsFor(b.year, b.make, b.model);
+  res.set("Cache-Control", "public, max-age=3600");
+  res.json({ count: rows.length, recalls: rows.slice(0, 20) });
+}));
+
+/* LP11: "Ask us a question". Stored for staff; the contact is used only to answer. Same spam guards as the join form. */
+const questionLimit = rateLimit({ windowMs: 60 * 60_000, limit: Number(process.env.QUESTION_RATE_LIMIT ?? 5), standardHeaders: "draft-7", legacyHeaders: false,
+  message: { error: "Too many questions from this connection. Try again in an hour.", code: "rate_limited" } });
+waitlistPublic.post("/question", questionLimit, h(async (req, res) => {
+  const b = parse(z.object({
+    side: z.enum(["client", "provider"]).default("client"),
+    name: z.string().trim().min(2, "Enter your name").max(80),
+    contact: z.string().trim().min(5, "Enter an email or phone so we can answer").max(160),
+    question: z.string().trim().min(5, "Type your question").max(1000),
+    lang: z.enum(["en", "es"]).default("en"),
+    website: z.string().max(200).default(""),
+  }).strict(), req.body);
+  const isPhone = () => { try { return !!normalizePhone(b.contact); } catch { return false; } };
+  const looksLikeContact = z.email().safeParse(b.contact).success || isPhone();
+  if (!looksLikeContact) throw new HttpError(400, "Enter a valid email or US phone number so we can answer.", "validation");
+  if (!b.website) await q("INSERT INTO waitlist_questions(side,name,contact,question,lang,ip_hash) VALUES ($1,$2,$3,$4,$5,$6)",
+    [b.side, b.name, b.contact, b.question, b.lang, req.ip ? sha256("q:" + req.ip) : ""]);
+  res.status(201).json({ ok: true });
+}));
+
 /* ----- Admin > Waitlist (Owner, Operations, Support). Personal details: every export is audited. ----- */
 export const waitlistAdmin = Router();
 waitlistAdmin.use(requireAdminRole("operations", "support"));
@@ -200,6 +237,18 @@ waitlistAdmin.post("/:id", h(async (req, res) => {
   const r = await one("UPDATE waitlist SET status=COALESCE($1,status), notes=COALESCE($2,notes) WHERE id=$3 RETURNING id", [b.status ?? null, b.notes ?? null, id]);
   if (!r) throw notFound();
   await audit(req.user!.id, "waitlist.update", `waitlist:${id}`, b);
+  res.json({ ok: true });
+}));
+
+waitlistAdmin.get("/questions", h(async (_req, res) => {
+  res.json(await q("SELECT id, side, name, contact, question, lang, status, staff_note, created_at FROM waitlist_questions WHERE status<>'spam' ORDER BY created_at DESC LIMIT 200"));
+}));
+waitlistAdmin.post("/questions/:id", h(async (req, res) => {
+  const id = parse(z.coerce.number().int().positive(), req.params.id);
+  const b = parse(z.object({ status: z.enum(["new", "answered", "spam"]).optional(), staff_note: z.string().max(1000).optional() }).strict(), req.body);
+  const r = await one("UPDATE waitlist_questions SET status=COALESCE($1,status), staff_note=COALESCE($2,staff_note) WHERE id=$3 RETURNING id", [b.status ?? null, b.staff_note ?? null, id]);
+  if (!r) throw notFound();
+  await audit(req.user!.id, "waitlist.question", `waitlist_question:${id}`, b);
   res.json({ ok: true });
 }));
 

@@ -20,6 +20,8 @@ import { waitlistAdmin, waitlistPublic } from "./routes/waitlist.ts";
 
 export function createApp(opts: { apiLimit?: number; demoPassword?: string; publicHosts?: string } = {}) {
   const app = express();
+  // LP12: Cloudflare Web Analytics (cookieless) is allowed only when its token is set.
+  const cfa = process.env.CF_WEB_ANALYTICS_TOKEN ? { script: ["https://static.cloudflareinsights.com"], connect: ["https://cloudflareinsights.com"] } : { script: [], connect: [] };
   app.set("trust proxy", 1); // Replit / Cloudflare sit in front
   app.disable("x-powered-by");
   app.use(helmet({
@@ -27,8 +29,8 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string; publ
       useDefaults: true,
       directives: {
         "img-src": ["'self'", "data:", "blob:", "https://*.tile.openstreetmap.org"],
-        "connect-src": ["'self'", ...(config.isProd ? [] : ["ws:", "wss:"])],
-        "script-src": ["'self'", ...(config.isProd ? [] : ["'unsafe-inline'"])],
+        "connect-src": ["'self'", ...cfa.connect, ...(config.isProd ? [] : ["ws:", "wss:"])],
+        "script-src": ["'self'", ...cfa.script, ...(config.isProd ? [] : ["'unsafe-inline'"])],
         "style-src": ["'self'", "'unsafe-inline'"],
         "upgrade-insecure-requests": config.isProd ? [] : null,
       },
@@ -44,6 +46,8 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string; publ
     const pub = (opts.publicHosts ?? process.env.PUBLIC_SITE_HOSTS ?? "").toLowerCase().split(",").map((h) => h.trim()).includes(req.hostname.toLowerCase());
     res.type("text/plain").send(pub ? "User-agent: *\nAllow: /\n" : "User-agent: *\nDisallow: /\n");
   });
+  // LP2: one privacy notice. The waitlist's draft page now points to the formal notice.
+  app.get("/waitlist/privacy", (_req, res) => res.redirect(301, "/policy/privacy"));
   // D1: demo password screen in front of everything (off when DEMO_PASSWORD is empty).
   app.use(demoGate(opts.demoPassword ?? process.env.DEMO_PASSWORD));
 

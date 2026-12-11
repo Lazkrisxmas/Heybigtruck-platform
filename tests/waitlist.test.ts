@@ -125,7 +125,7 @@ test("public counters stay hidden until the owner turns them on and real sign-up
   const hidden = await request(app).get("/api/waitlist/stats").expect(200);
   assert.equal(hidden.body.show, false);
   assert.equal(hidden.body.metroProviders, undefined);
-  assert.equal(hidden.body.metroName, "Dallas–Fort Worth");
+  assert.equal(hidden.body.metroName, undefined, "LP17: the public page names no city, so the API does not send one");
   const owner = await admin("admin_role='owner'");
   const settings = { metro_name: "Dallas–Fort Worth", metro_zip3: ["750", "751", "752", "753", "760", "761", "762"], provider_goal: 50, show_counts: true, count_threshold: 100000, beta_text: "" };
   await owner.put("/api/admin/waitlist/settings").set(H).send(settings).expect(200);
@@ -198,4 +198,62 @@ test("W8: on the public domain only the waitlist is served", async () => {
   assert.match(appRobots.text, /Disallow: \//);
   // Other hosts still get the app.
   await request(site).get("/api/health").set("Host", "app.heybigtruck.test").expect(200);
+});
+
+/* ----- LP1-LP14 landing page (approved 2026-12-11) ----- */
+import http from "node:http";
+
+test("LP5: the free recall check returns public NHTSA recalls and stores nothing about the visitor", async () => {
+  let hits = 0;
+  const stub = http.createServer((req, res) => {
+    hits++;
+    assert.match(req.url ?? "", /make=Freightliner&model=Cascadia&modelYear=2021/);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ results: [{ NHTSACampaignNumber: "25V001000", ReportReceivedDate: "01/02/2025", Component: "SERVICE BRAKES, AIR", Summary: "s", Consequence: "c", Remedy: "r", parkIt: false }] }));
+  }).listen(0);
+  const port = (stub.address() as any).port;
+  process.env.NHTSA_API_URL = `http://127.0.0.1:${port}`;
+  await q("DELETE FROM public_data_cache WHERE key LIKE 'recalls:2021|freightliner|%'");
+  const before = await one("SELECT count(*)::int n FROM waitlist");
+  const r = await request(app).get("/api/waitlist/recalls?year=2021&make=Freightliner&model=Cascadia").set(H).expect(200);
+  assert.equal(r.body.count, 1);
+  assert.equal(r.body.recalls[0].component, "SERVICE BRAKES, AIR");
+  await request(app).get("/api/waitlist/recalls?year=2021&make=Freightliner&model=Cascadia").set(H).expect(200);
+  assert.equal(hits, 1, "answers are cached by vehicle");
+  assert.equal((await one("SELECT count(*)::int n FROM waitlist")).n, before.n);
+  await request(app).get("/api/waitlist/recalls?year=1800&make=Freightliner&model=Cascadia").set(H).expect(400);
+  await request(app).get("/api/waitlist/recalls?year=2021&make=%3Cscript%3E&model=x").set(H).expect(400);
+  stub.close();
+  delete process.env.NHTSA_API_URL;
+});
+
+test("LP11: a visitor asks a question; staff see it and mark it answered; spam guards apply", async () => {
+  await request(app).post("/api/waitlist/question").set(H).send({ name: "Lu", contact: "not a contact", question: "Do you cover Houston?" }).expect(400);
+  await request(app).post("/api/waitlist/question").set(H).send({ name: "Lu Diaz", contact: "lu@example.com", question: "Do you cover Houston?", lang: "es", side: "provider" }).expect(201);
+  await request(app).post("/api/waitlist/question").set(H).send({ name: "Bot", contact: "bot@example.com", question: "buy stuff", website: "x" }).expect(201);
+  assert.equal((await one("SELECT count(*)::int n FROM waitlist_questions WHERE name='Bot'")).n, 0, "honeypot stores nothing");
+  const anon = await request(app).get("/api/admin/waitlist/questions").set(H);
+  assert.ok([401, 403].includes(anon.status), "not public");
+  const support = await admin("admin_role='support'");
+  const list = await support.get("/api/admin/waitlist/questions").set(H).expect(200);
+  const mine = list.body.find((x: any) => x.name === "Lu Diaz");
+  assert.ok(mine);
+  assert.equal(mine.lang, "es");
+  await support.post(`/api/admin/waitlist/questions/${mine.id}`).set(H).send({ status: "answered" }).expect(200);
+  assert.equal((await one("SELECT status FROM waitlist_questions WHERE id=$1", [mine.id])).status, "answered");
+});
+
+test("LP2/LP3: one privacy notice, public policies, consent saved with the new wording", async () => {
+  const r = await request(app).get("/waitlist/privacy").expect(301);
+  assert.equal(r.headers.location, "/policy/privacy");
+  const gated = createApp({ demoPassword: "Tow-Test-42" });
+  for (const p of ["/policy/privacy", "/policy/terms", "/policy/disputes", "/assets/montserrat-latin-800-normal-abc123.woff2"]) {
+    const res = await request(gated).get(p);
+    assert.doesNotMatch(res.text ?? "", /Enter the demo password/, p + " is public");
+  }
+  const j = await join(driver({ phone: "(469) 555-0199", consentSms: true }));
+  assert.ok(j.body.token);
+  const row = await one("SELECT consent_text FROM waitlist WHERE phone='+14695550199'");
+  assert.match(row.consent_text, /^v2026-12-11 /);
+  assert.match(row.consent_text, /Reply STOP to opt out, HELP for help\. Consent is not a condition of joining\./);
 });
