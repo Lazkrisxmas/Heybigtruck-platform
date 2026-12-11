@@ -134,3 +134,15 @@ From the 50-scenario stress test. Every signal lands in **Admin > Risk** with po
 | H17 | Urgent-request texts to provider owners/dispatchers who accepted the exact TCPA wording; every text logged (Admin → Texts sent). Live needs Twilio + A2P 10DLC. | `server/lib/sms.ts` |
 | H18 | Spanish for customer screens, pay page, sign-in and navigation (toggle on sign-in and Account). Provider/admin stay English. Native-speaker check needed. | `client/src/i18n.ts` |
 | H19 | Replaced (C2, Kris 2026-12-10): no FMCSA key or login. Staff open the public FMCSA SAFER snapshot from the verification queue ("Check on FMCSA SAFER ↗") and check it by hand. | `client/src/pages/admin/Trust.tsx` |
+## Public waitlist (W1-W8, approved 2026-12-05)
+
+- **Page:** `/waitlist` (privacy notice at `/waitlist/privacy`). It is a separate small bundle (`client/waitlist.html`, `client/src/waitlist/`), not the app.
+- **Open to everyone:** the page, `/api/waitlist/*` and only the script and style files the page loads stay outside the demo password. The app, its API and its other bundles stay locked.
+- **Own domain:** set `PUBLIC_SITE_HOSTS=heybigtruck.com,www.heybigtruck.com`. On those hosts `/` shows the waitlist, app pages redirect to it, and other `/api` paths return 404. Keep the app on its own host (for example `app.heybigtruck.com`). `robots.txt` allows indexing only on the public hosts.
+- **Two doors:** drivers and fleets get a place in line that moves up 5 places per referral; shops and tow operators become Founding Providers (no queue). `?as=provider` opens the provider form, `?ref=CODE` credits a referral.
+- **Poll:** three questions per side plus "What should we build?". Answers are checked against the allowed options.
+- **Privacy and spam:** duplicate email or phone gets one generic message, a hidden honeypot field drops bots, joins are rate-limited (`WAITLIST_RATE_LIMIT`), IPs are stored only as a hash, and consent is saved with its exact wording and version.
+- **Counters:** public numbers stay hidden until the Owner turns them on and real sign-ups pass the threshold. No made-up social proof.
+- **Admin > Waitlist** (Owner, Operations, Support): KPIs, poll results, sign-ups outside the launch metro by ZIP prefix, status per sign-up, CSV export (audited, spreadsheet formulas defused). Only the Owner can change the metro, ZIP prefixes, provider goal, counters and the line above the headline.
+- **Demo reset** does not touch the waitlist, so real sign-ups survive it.
+- **Still open:** the privacy notice is a draft for legal review, and the support email is still the placeholder in `shared/brand.ts`.
