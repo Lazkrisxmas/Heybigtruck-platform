@@ -15,10 +15,13 @@ import { payLinkRouter } from "./routes/paylink.ts";
 import { pool } from "./db.ts";
 import { connectionCount } from "./lib/realtime.ts";
 import { getSettings } from "./lib/settings.ts";
-import { demoGate } from "./lib/gate.ts";
+import { demoGate, publicSite } from "./lib/gate.ts";
+import { waitlistAdmin, waitlistPublic } from "./routes/waitlist.ts";
 
-export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {}) {
+export function createApp(opts: { apiLimit?: number; demoPassword?: string; publicHosts?: string } = {}) {
   const app = express();
+  // LP12: Cloudflare Web Analytics (cookieless) is allowed only when its token is set.
+  const cfa = process.env.CF_WEB_ANALYTICS_TOKEN ? { script: ["https://static.cloudflareinsights.com"], connect: ["https://cloudflareinsights.com"] } : { script: [], connect: [] };
   app.set("trust proxy", 1); // Replit / Cloudflare sit in front
   app.disable("x-powered-by");
   app.use(helmet({
@@ -26,8 +29,8 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {
       useDefaults: true,
       directives: {
         "img-src": ["'self'", "data:", "blob:", "https://*.tile.openstreetmap.org"],
-        "connect-src": ["'self'", ...(config.isProd ? [] : ["ws:", "wss:"])],
-        "script-src": ["'self'", ...(config.isProd ? [] : ["'unsafe-inline'"])],
+        "connect-src": ["'self'", ...cfa.connect, ...(config.isProd ? [] : ["ws:", "wss:"])],
+        "script-src": ["'self'", ...cfa.script, ...(config.isProd ? [] : ["'unsafe-inline'"])],
         "style-src": ["'self'", "'unsafe-inline'"],
         "upgrade-insecure-requests": config.isProd ? [] : null,
       },
@@ -37,6 +40,14 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {
   }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
+  // W8: on the public domain the server is only the waitlist site.
+  app.use(publicSite(opts.publicHosts));
+  app.get("/robots.txt", (req, res) => {
+    const pub = (opts.publicHosts ?? process.env.PUBLIC_SITE_HOSTS ?? "").toLowerCase().split(",").map((h) => h.trim()).includes(req.hostname.toLowerCase());
+    res.type("text/plain").send(pub ? "User-agent: *\nAllow: /\n" : "User-agent: *\nDisallow: /\n");
+  });
+  // LP2: one privacy notice. The waitlist's draft page now points to the formal notice.
+  app.get("/waitlist/privacy", (_req, res) => res.redirect(301, "/policy/privacy"));
   // D1: demo password screen in front of everything (off when DEMO_PASSWORD is empty).
   app.use(demoGate(opts.demoPassword ?? process.env.DEMO_PASSWORD));
 
@@ -61,6 +72,8 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string } = {
   app.use("/api/auth", authRouter);
   app.use("/api/public", publicRouter);
   app.use("/api/customer", freeRouter);
+  app.use("/api/waitlist", waitlistPublic);
+  app.use("/api/admin/waitlist", waitlistAdmin);
   app.use("/api/customer", customerRouter);
   app.use("/api/provider", providerRouter);
   app.use("/api/admin", adminFreeRouter);

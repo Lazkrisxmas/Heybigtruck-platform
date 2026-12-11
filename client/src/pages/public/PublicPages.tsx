@@ -147,6 +147,20 @@ export function PrivacyPolicy() {
         <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and hashed tokens; a pay link can be paid once and expires after 24 hours. Staff access is limited by role (for example, only finance staff and the owner can see a full money code), and staff actions are logged. If a security incident affects your personal data, we will notify you as required by law.</p>
       </Section>
 
+      <Section title="Waitlist and questions from our website">
+        <p style={{ margin: ".25rem 0" }}>Before launch, our website lets you join a waitlist and ask us a question. This section applies to that information.</p>
+        <ul style={ul}>
+          <li><b>What we collect:</b> your name, ZIP code, email address and/or mobile number, whether you are a driver, fleet or provider, your business name and services if you are a provider, your answers to our optional poll, who invited you, and whether, when and with what wording you agreed to receive texts or emails. If you ask a question, we collect your name, the email or phone number you give us and your question. To prevent spam sign-ups we keep a one-way hashed form of your internet address.</li>
+          <li><b>Why:</b> to tell you about the launch, to plan which services and areas we open first, to start provider screening, to answer your question and, if you agreed, to call you for a short interview.</li>
+          <li><b>Texts and emails:</b> we send them only if you ticked the matching box. Consent to texts is not a condition of joining. Reply STOP to any text or use the unsubscribe link in any email, and we stop.</li>
+          <li><b>Sharing:</b> we do not sell this information or share it for targeted advertising. We do not share mobile information with third parties for their promotional or marketing purposes. Service providers that host our website or send our messages process it for us under contract.</li>
+          <li><b>Free recall check:</b> the year, make and model you type are sent to the U.S. National Highway Traffic Safety Administration (NHTSA) to look up recalls. We do not link the look-up to you.</li>
+          <li><b>Website analytics:</b> if enabled, we use a cookieless analytics service that counts page views without identifying you.</li>
+          <li><b>How long we keep it:</b> waitlist details are kept until 12 months after launch, and questions for 12 months, unless you ask us to delete them sooner.</li>
+          <li><b>Your choices:</b> to see, correct or delete your waitlist details or question, contact {brand.supportEmail}.</li>
+        </ul>
+      </Section>
+
       <Section title="Children">
         <p style={{ margin: ".25rem 0" }}>{brand.name} is intended for adults who operate or drive commercial vehicles. It is not directed to anyone under 18.</p>
       </Section>

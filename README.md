@@ -134,3 +134,35 @@ From the 50-scenario stress test. Every signal lands in **Admin > Risk** with po
 | H17 | Urgent-request texts to provider owners/dispatchers who accepted the exact TCPA wording; every text logged (Admin → Texts sent). Live needs Twilio + A2P 10DLC. | `server/lib/sms.ts` |
 | H18 | Spanish for customer screens, pay page, sign-in and navigation (toggle on sign-in and Account). Provider/admin stay English. Native-speaker check needed. | `client/src/i18n.ts` |
 | H19 | Replaced (C2, Kris 2026-12-10): no FMCSA key or login. Staff open the public FMCSA SAFER snapshot from the verification queue ("Check on FMCSA SAFER ↗") and check it by hand. | `client/src/pages/admin/Trust.tsx` |
+## Public waitlist (W1-W8, approved 2026-12-05)
+
+- **Page:** `/waitlist` (privacy notice at `/waitlist/privacy`). It is a separate small bundle (`client/waitlist.html`, `client/src/waitlist/`), not the app.
+- **Open to everyone:** the page, `/api/waitlist/*` and only the script and style files the page loads stay outside the demo password. The app, its API and its other bundles stay locked.
+- **Own domain:** set `PUBLIC_SITE_HOSTS=heybigtruck.com,www.heybigtruck.com`. On those hosts `/` shows the waitlist, app pages redirect to it, and other `/api` paths return 404. Keep the app on its own host (for example `app.heybigtruck.com`). `robots.txt` allows indexing only on the public hosts.
+- **Two doors:** drivers and fleets get a place in line that moves up 5 places per referral; shops and tow operators become Founding Providers (no queue). `?as=provider` opens the provider form, `?ref=CODE` credits a referral.
+- **Poll:** three questions per side plus "What should we build?". Answers are checked against the allowed options.
+- **Privacy and spam:** duplicate email or phone gets one generic message, a hidden honeypot field drops bots, joins are rate-limited (`WAITLIST_RATE_LIMIT`), IPs are stored only as a hash, and consent is saved with its exact wording and version.
+- **Counters:** public numbers stay hidden until the Owner turns them on and real sign-ups pass the threshold. No made-up social proof.
+- **Admin > Waitlist** (Owner, Operations, Support): KPIs, poll results, sign-ups outside the launch metro by ZIP prefix, status per sign-up, CSV export (audited, spreadsheet formulas defused). Only the Owner can change the metro, ZIP prefixes, provider goal, counters and the line above the headline.
+- **Demo reset** does not touch the waitlist, so real sign-ups survive it.
+- **Still open:** the privacy notice is a draft for legal review, and the support email is still the placeholder in `shared/brand.ts`.
+
+## Landing page (LP1-LP14, approved 2026-12-11)
+
+The public waitlist page is now the full landing page (`client/src/waitlist/`, copy in `copy.ts`, English and Spanish).
+
+| # | What | Where |
+|---|---|---|
+| LP1 | Brand: navy, #F2A900 yellow (main action only), Montserrat, logo. New hero with no unverified claims. | `waitlist.css`, `copy.ts` |
+| LP2 | PR 1 merged with main; migration renumbered to `010_waitlist.sql`. `/waitlist/privacy` redirects to the formal `/policy/privacy`, which gains a "Waitlist and questions" section. `/policy/*` are public through their own small bundle (`client/policy.html`). | `server/app.ts`, `PublicPages.tsx` |
+| LP3 | Full text-message consent (frequency, rates, STOP/HELP, not a condition, no sharing), saved with version `2026-12-11`. | `shared/waitlist.ts` |
+| LP4 | 12 real app screens (6 driver, 6 shop) in phone frames, no demo banner, no fee or payment screens. "App preview · sample data". | `client/public/landing/` |
+| LP5 | Free recall check by year/make/model (NHTSA public data, cached, rate-limited, nothing stored about the visitor). | `GET /api/waitlist/recalls` |
+| LP6 | Founding Provider offer described without a number or a city; the % and the offer are pending. | `copy.ts` |
+| LP7 | EN / ES switch (shares the app's `hbt_lang` choice; `?lang=es` works too). Spanish needs a native-speaker check. | `copy.ts` |
+| LP8-LP10 | 21 FAQs (11 drivers, 10 shops), 4 "Why" cards, fleets section. | `copy.ts` |
+| LP11 | "Ask us a question" form, answered by staff in Admin → Waitlist. | `POST /api/waitlist/question`, `011_waitlist_questions.sql` |
+| LP12 | FAQ structured data, 1200×630 share image, Cloudflare Web Analytics only when `CF_WEB_ANALYTICS_TOKEN` is set (CSP opens only then). | `main.tsx`, `server/app.ts` |
+| LP13 | Domain go-live already supported by `PUBLIC_SITE_HOSTS`; waiting for the domain. | |
+| LP14 | Support email is still the placeholder in `shared/brand.ts`; footer says "Phone line coming soon". | `shared/brand.ts` |
+| LP17 | No city on the public page; `/api/waitlist/stats` no longer sends the metro name. ZIP demand stays in Admin. | |

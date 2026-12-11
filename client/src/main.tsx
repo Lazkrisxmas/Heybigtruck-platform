@@ -21,6 +21,7 @@ import { FreeTier } from "./pages/admin/FreeTier";
 import * as Pricing from "./pages/admin/Pricing";
 import * as Trust from "./pages/admin/Trust";
 import { api, post } from "./api";
+import { Waitlist } from "./pages/admin/Waitlist";
 const api_delete = (path: string, body: unknown) => api(path, { method: "DELETE", body });
 import { DisputePolicy, PolicyLinks, PrivacyPolicy, TermsPage } from "./pages/public/PublicPages";
 import { t } from "./i18n";
@@ -193,7 +194,7 @@ function ProviderApp() {
   </Shell>;
 }
 
-const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"], ["/admin/free-tier", "Free tier"],
+const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"], ["/admin/free-tier", "Free tier"], ["/admin/waitlist", "Waitlist"],
   ["/admin/reports", "Reports"], ["/admin/disputes", "Disputes"], ["/admin/reviews", "Reviews"], ["/admin/plans", "Plans & pricing"], ["/admin/discounts", "Discounts"], ["/admin/markup", "Markup & fees"], ["/admin/payments", "Payments"], ["/admin/texts", "Texts sent"], ["/admin/staff", "Staff & roles"], ["/admin/audit", "Audit log"], ["/admin/lab", "Attack lab"], ["/admin/settings", "Settings"]];
 
 function AdminApp() {
@@ -211,6 +212,7 @@ function AdminApp() {
         <Route path="/admin/providers" element={<A.Providers />} />
         <Route path="/admin/customers" element={<A.Customers />} />
         <Route path="/admin/free-tier" element={<FreeTier />} />
+        <Route path="/admin/waitlist" element={<Waitlist />} />
         <Route path="/admin/reports" element={<A.Reports />} />
         <Route path="/admin/reviews" element={<A.Reviews />} />
         <Route path="/admin/plans" element={<A.Plans />} />

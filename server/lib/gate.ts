@@ -10,6 +10,35 @@ import rateLimit from "express-rate-limit";
 const COOKIE = "hbt_gate";
 const OPEN = new Set(["/gate", "/api/health", "/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"]);
 
+/*
+ * W8: the public waitlist page sits outside the demo lock. Only its own page, its API and the exact
+ * script/style files its HTML loads are open; the app, its data and its other bundles stay locked.
+ */
+export const POLICY_PAGES = ["/policy/privacy", "/policy/terms", "/policy/disputes"];
+// LP2: the formal policies are public too (linked from the landing page footer), served by their own small bundle (policy.html).
+export const PUBLIC_PAGES = new Set(["/waitlist", "/waitlist/privacy", "/waitlist.html", "/policy.html", "/robots.txt", ...POLICY_PAGES]);
+const publicAssets = new Set<string>();
+export function allowPublicAssets(paths: string[]) { paths.forEach((p) => publicAssets.add(p)); }
+// Font files are referenced from CSS, not from the HTML, and hold nothing private.
+const FONT = /^\/assets\/[\w.-]+\.(woff2?|ttf)$/;
+export const isPublicPath = (p: string) => PUBLIC_PAGES.has(p) || p.startsWith("/api/waitlist/") || publicAssets.has(p) || OPEN.has(p) || FONT.test(p);
+
+/**
+ * PUBLIC_SITE_HOSTS (e.g. "heybigtruck.com,www.heybigtruck.com"): on those hosts the server is ONLY the public
+ * waitlist site. "/" shows the waitlist, and every app page, app API and admin path redirects to it.
+ * The app itself keeps running on its own host (e.g. app.heybigtruck.com or the Replit URL).
+ */
+export function publicSite(hosts = process.env.PUBLIC_SITE_HOSTS ?? "") {
+  const set = new Set(hosts.split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!set.size || !set.has(req.hostname.toLowerCase())) return next();
+    if (req.path === "/") { req.url = "/waitlist" + req.url.slice(1); return next(); }
+    if (isPublicPath(req.path) && req.path !== "/gate") return next();
+    if (req.path.startsWith("/api/")) return res.status(404).json({ error: "Not found", code: "not_found" });
+    res.redirect(302, "/");
+  };
+}
+
 const token = (pw: string) => crypto.createHmac("sha256", pw).update("hbt-gate-v1").digest("hex");
 const same = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
@@ -52,7 +81,7 @@ export function demoGate(password: string | undefined) {
     });
 
   router.use((req: Request, res: Response, next: NextFunction) => {
-    if (OPEN.has(req.path)) return next();
+    if (OPEN.has(req.path) || isPublicPath(req.path)) return next();
     const c = req.cookies?.[COOKIE];
     if (typeof c === "string" && same(c, good)) return next();
     if (req.path.startsWith("/api/") || req.path.startsWith("/uploads/")) return res.status(401).json({ error: "Enter the demo password first.", code: "demo_locked" });
