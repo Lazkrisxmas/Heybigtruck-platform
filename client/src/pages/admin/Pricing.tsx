@@ -73,30 +73,30 @@ export function Discounts() {
   </div>;
 }
 
-/* ------------------------------ V21b Markup & flat service fee ------------------------------ */
+/* ------------------------------ LP15/LP16 HeyBigTruck commission ------------------------------ */
 export function Markup() {
   const { me } = useAuth();
   const editable = can(me?.admin_role, "finance");
   const { data, loading, error, reload } = useApi<any[]>("/admin/markup");
   const providers = useApi<any[]>("/admin/providers?status=approved");
-  const [f, setF] = useState({ scope: "global", service: "repair", providerId: "", percent: "8", fee: "15", note: "" });
+  const [f, setF] = useState({ scope: "global", service: "repair", providerId: "", percent: "10", note: "" });
   const set = (k: string, v: any) => setF({ ...f, [k]: v });
   const [pv, setPv] = useState({ providerId: "", service: "repair", amount: "500" });
   const [preview, setPreview] = useState<any>(null);
   const active = data?.filter((m) => m.active) ?? [];
 
-  return <div className="page wide"><h1>Markup & fees</h1>
-    <p className="small muted">The platform markup is a % of the provider's quote <b>before</b> any discount, plus an optional flat fee. Customers see the all-in total first, then both as one "HeyBigTruck platform service fee" line. It is never called a convenience fee, so it can't be mistaken for a card surcharge.
-      The provider still receives their full quote (minus any discount they fund). The most specific rule wins: provider → service → everyone. {editable ? "" : "Only Owner or Finance can change these."}</p>
-    <div className="alert warn small">Check with counsel before launch: several US states (for example California) restrict fees that aren't shown up front. The app always shows the all-in price. (UNVERIFIED for each state.)</div>
+  return <div className="page wide"><h1>Commission</h1>
+    <p className="small muted">HeyBigTruck's only income is a commission: a % of each completed job, taken from the provider's payout. Customers pay the provider's price and no fees.
+      Providers see the commission on every quote and payout before they accept. The most specific rule wins: provider → service → everyone. {editable ? "" : "Only Owner or Finance can change these."}</p>
+    <div className="alert warn small">The commission % is not decided yet. Set it here before launch, and put the same % in the provider agreement.</div>
 
     <div className="row wrap" style={{ alignItems: "flex-start", gap: "1rem" }}>
       <div className="grow" style={{ minWidth: 320 }}>
         <h3>Active rules</h3>
         <ErrorBox error={error} retry={reload} />
-        {loading ? <Loading /> : !active.length ? <Empty title="No markup set">Customers pay the provider's quote only.</Empty> : <div className="table-wrap"><table className="table"><thead><tr><th>Applies to</th><th>Markup</th><th>Fee</th><th></th></tr></thead><tbody>
+        {loading ? <Loading /> : !active.length ? <Empty title="No commission set">Providers keep the full price.</Empty> : <div className="table-wrap"><table className="table"><thead><tr><th>Applies to</th><th>Commission</th><th></th></tr></thead><tbody>
           {active.map((m) => <tr key={m.id}><td className="small"><b>{m.scope === "global" ? "Everyone (default)" : m.scope === "service" ? serviceLabel(m.service) : m.provider_name}</b><div className="tiny muted">{m.scope}{m.note ? ` · ${m.note}` : ""}</div></td>
-            <td>{Number(m.percent)}%</td><td>{usd(m.fee_cents)}</td>
+            <td>{Number(m.percent)}%</td>
             <td>{editable && <Action className="btn-sm btn-bad" confirm="Remove this rule? New quotes fall back to the next rule." run={async () => { await del(`/admin/markup/${m.id}`); reload(); }}>Remove</Action>}</td></tr>)}
         </tbody></table></div>}
         {editable && <div className="card" style={{ marginTop: "1rem" }}><h3>Set a rule</h3>
@@ -104,20 +104,19 @@ export function Markup() {
             <div className="field"><label>Applies to</label><select value={f.scope} onChange={(e) => set("scope", e.target.value)}><option value="global">Everyone (default)</option><option value="service">One service</option><option value="provider">One provider</option></select></div>
             {f.scope === "service" && <div className="field"><label>Service</label><select value={f.service} onChange={(e) => set("service", e.target.value)}>{SERVICES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>}
             {f.scope === "provider" && <div className="field grow"><label>Provider</label><select value={f.providerId} onChange={(e) => set("providerId", e.target.value)} aria-label="Provider"><option value="">Pick a provider</option>{providers.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
-            <div className="field"><label>Markup %</label><input type="number" min={0} max={50} step={0.5} value={f.percent} onChange={(e) => set("percent", e.target.value)} /></div>
-            <div className="field"><label>Flat service fee ($)</label><input type="number" min={0} step={1} value={f.fee} onChange={(e) => set("fee", e.target.value)} /></div>
+            <div className="field"><label>Commission %</label><input type="number" min={0} max={50} step={0.5} value={f.percent} onChange={(e) => set("percent", e.target.value)} /></div>
           </div>
           <div className="field"><label>Note (admin only)</label><input maxLength={500} value={f.note} onChange={(e) => set("note", e.target.value)} /></div>
           <Action className="btn-dark" run={async () => {
             await post("/admin/markup", { scope: f.scope, service: f.scope === "service" ? f.service : undefined, providerId: f.scope === "provider" && f.providerId ? Number(f.providerId) : undefined,
-              percent: Number(f.percent), feeCents: dollarsToCents(f.fee), note: f.note });
+              percent: Number(f.percent), note: f.note });
             toast("Saved. Applies to new quotes."); reload();
           }}>Save rule</Action>
         </div>}
       </div>
 
       <div className="card grow" style={{ minWidth: 300 }}><h3>Price check</h3>
-        <p className="tiny muted">See what a customer would pay for a quote, with today's markup and the provider's discounts.</p>
+        <p className="tiny muted">See what the customer pays and what the provider receives, with today's commission and the provider's discounts.</p>
         <div className="field"><label>Provider</label><select value={pv.providerId} onChange={(e) => setPv({ ...pv, providerId: e.target.value })} aria-label="Preview provider"><option value="">Pick a provider</option>{providers.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
         <div className="row" style={{ gap: ".75rem" }}>
           <div className="field grow"><label>Service</label><select value={pv.service} onChange={(e) => setPv({ ...pv, service: e.target.value })}>{SERVICES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></div>
@@ -139,7 +138,7 @@ export function Payments() {
     {loading || !data ? <Loading /> : <>
       <div className="kpis">
         <div className="kpi"><div className="v">{usd(data.totals.gross)}</div><div className="l">Paid by customers 30d</div></div>
-        <div className="kpi"><div className="v">{usd(data.totals.platform)}</div><div className="l">HeyBigTruck markup + fees</div></div>
+        <div className="kpi"><div className="v">{usd(data.totals.platform)}</div><div className="l">HeyBigTruck commission</div></div>
         <div className="kpi"><div className="v">{usd(data.totals.payouts)}</div><div className="l">Provider payouts</div></div>
         <div className="kpi"><div className="v">{usd(data.totals.discounts)}</div><div className="l">Discounts (provider funded)</div></div>
         <div className="kpi"><div className="v">{data.totals.n}</div><div className="l">Payments 30d</div></div>

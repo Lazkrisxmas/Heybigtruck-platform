@@ -183,6 +183,7 @@ providerRouter.get("/jobs", h(async (req, res) => {
   res.json(await q(`SELECT r.id, r.service, r.truck_type, r.urgency, r.status, r.accepted_at, r.address, r.created_at, u.name AS customer_name,
         EXISTS(SELECT 1 FROM reviews v WHERE v.request_id=r.id) AS reviewed,
         (SELECT provider_payout_cents FROM payments pm WHERE pm.request_id=r.id) AS payout_cents,
+        (SELECT platform_cents FROM payments pm WHERE pm.request_id=r.id) AS commission_cents,
         (SELECT status FROM quotes qt WHERE qt.request_id=r.id ORDER BY qt.created_at DESC LIMIT 1) AS quote_status
       FROM requests r JOIN users u ON u.id=r.customer_id WHERE r.accepted_provider_id=$1 ORDER BY r.accepted_at DESC LIMIT 200`, [pid(req)]));
 }));
@@ -202,7 +203,7 @@ providerRouter.get("/jobs/:id", h(async (req, res) => {
   const review = await one("SELECT speed, price, quality, communication, truck_condition, honesty, body, created_at FROM reviews WHERE request_id=$1 AND NOT hidden", [id]);
   const report = await one("SELECT status, reason FROM reports WHERE request_id=$1 AND provider_id=$2", [id, pid(req)]);
   const quote = await one("SELECT * FROM quotes WHERE request_id=$1 AND provider_id=$2 ORDER BY created_at DESC LIMIT 1", [id, pid(req)]);
-  const payment = await one(`SELECT total_cents, provider_payout_cents, discount_cents, simulated, status, created_at, card_brand, payer, payer_name, payout_hold, refunded_cents
+  const payment = await one(`SELECT total_cents, provider_payout_cents, platform_cents AS commission_cents, discount_cents, simulated, status, created_at, card_brand, payer, payer_name, payout_hold, refunded_cents
       FROM payments WHERE request_id=$1 AND provider_id=$2`, [id, pid(req)]);
   const dispute = await one("SELECT reason, details, status, refund_cents, decision_note, provider_response, created_at, decided_at FROM disputes WHERE request_id=$1", [id]);
   const payLink = await one("SELECT sent_to_name, created_at FROM pay_links WHERE request_id=$1 AND paid_at IS NULL AND revoked_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1", [id]);

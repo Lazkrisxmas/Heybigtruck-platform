@@ -42,9 +42,8 @@ export function ProviderHome() {
   return <div className="page">
     <h1>{biz?.name ?? me?.company}</h1>
     <div className="row wrap small muted" style={{ marginBottom: ".75rem" }}>
-      <span className="badge dark">{biz?.plan_name} plan</span>
-      {config.features.subscriptions ? biz?.subscription === "trial" && biz?.trial_ends_at && <span className="badge warn">Free trial · ends {new Date(biz.trial_ends_at).toLocaleDateString()}</span>
-        : <span className="badge good">Pilot · $0/month</span>}
+      {config.features.subscriptions ? <><span className="badge dark">{biz?.plan_name} plan</span>{biz?.subscription === "trial" && biz?.trial_ends_at && <span className="badge warn">Free trial · ends {new Date(biz.trial_ends_at).toLocaleDateString()}</span>}</>
+        : <span className="badge good">No monthly fee</span>}
       {biz?.badge && <span className="badge preferred">★ Preferred</span>}
     </div>
     <PendingBanner status={biz?.status} />
@@ -107,7 +106,7 @@ function JobRow({ j }: { j: any }) {
   return <Link to={`/jobs/${j.id}`} className="card link tight">
     <div className="row between"><span className="bold">{SERVICE_ICON[j.service]} {serviceLabel(j.service)} · {j.customer_name}</span><StatusBadge status={j.status} /></div>
     <div className="small muted">{j.truck_type} · {j.address || "pin on map"} · accepted {ago(j.accepted_at)}
-      {j.payout_cents != null ? <> · <span className="good-text bold">paid, you receive {usd(j.payout_cents)}</span></> : j.quote_status === "sent" ? " · quote sent" : ""}</div>
+      {j.payout_cents != null ? <> · <span className="good-text bold">paid, you receive {usd(j.payout_cents)}</span>{j.commission_cents > 0 && <span className="tiny muted"> (after {usd(j.commission_cents)} HeyBigTruck commission)</span>}</> : j.quote_status === "sent" ? " · quote sent" : ""}</div>
   </Link>;
 }
 
@@ -169,7 +168,7 @@ export function JobDetail() {
     <div style={{ marginTop: "1rem" }}>
       {j.report ? <div className="alert info">You reported this request ({j.report.status}).</div>
         : !showReport ? <button className="btn-bad btn-sm" onClick={() => setShowReport(true)}>Report fake request</button>
-        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. During the pilot there's no monthly fee. Money disputes on paid jobs follow the <a href="/policy/disputes" target="_blank">Dispute & Refund Policy</a>.</p>
+        : <div className="card"><h3>Report fake request</h3><p className="small muted">HeyBigTruck reviews every report and can block the phone number. There's no monthly fee. Money disputes on paid jobs follow the <a href="/policy/disputes" target="_blank">Dispute & Refund Policy</a>.</p>
           <textarea aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What happened?" maxLength={1000} />
           <div className="row" style={{ marginTop: ".5rem" }}><Action className="btn-bad" disabled={reason.trim().length < 5} run={async () => { await post(`/provider/jobs/${j.id}/report`, { reason }); toast("Report sent to HeyBigTruck"); reload(); }}>Send report</Action>
             <button className="btn" onClick={() => setShowReport(false)}>Cancel</button></div></div>}
@@ -281,7 +280,7 @@ function QuoteCard({ j, active, onDone }: { j: any; active: boolean; onDone: () 
     <h3>Price & payment</h3>
     {j.payment ? <>{j.payment.status === "pending_verification"
           ? <div className="alert warn small">⏳ Paid with a fleet money code ({j.payment.card_brand}{j.payment.payer === "dispatcher" ? `, by dispatcher ${j.payment.payer_name}` : ""}). HeyBigTruck is checking it with the issuer. You receive {usd(j.payment.provider_payout_cents)} once it's checked.</div>
-          : <div className="alert ok small">✅ Protected Payment: {usd(j.payment.total_cents)}{j.payment.payer === "dispatcher" ? ` paid by the fleet's dispatcher (${j.payment.payer_name})` : " paid by the customer"}{j.payment.simulated ? " (demo, no real charge)" : ""}. You receive {usd(j.payment.provider_payout_cents - (j.payment.refunded_cents ?? 0) > 0 ? j.payment.provider_payout_cents - (j.payment.refunded_cents ?? 0) : 0)}.
+          : <div className="alert ok small">✅ Protected Payment: {usd(j.payment.total_cents)}{j.payment.payer === "dispatcher" ? ` paid by the fleet's dispatcher (${j.payment.payer_name})` : " paid by the customer"}{j.payment.simulated ? " (demo, no real charge)" : ""}.{j.payment.commission_cents > 0 ? ` HeyBigTruck commission: ${usd(j.payment.commission_cents)}.` : ""} You receive {usd(j.payment.provider_payout_cents - (j.payment.refunded_cents ?? 0) > 0 ? j.payment.provider_payout_cents - (j.payment.refunded_cents ?? 0) : 0)}.
             {j.payment.payout_hold && <div><b>Payout on hold</b> while HeyBigTruck reviews.</div>}</div>}
         {q && <PriceBreakdown b={q} view="provider" />}</>
       : q && q.status === "sent" ? <><p className="small">Quote sent {ago(q.created_at)}. Waiting for {j.pay_link ? `the fleet's dispatcher (${j.pay_link.sent_to_name}) to pay from the link the driver sent` : "the customer to approve and pay in the app"}.</p><PriceBreakdown b={q} view="provider" /></>
@@ -356,7 +355,7 @@ export function BusinessProfile() {
       <div className="field"><label>Brands serviced</label><div className="chips" style={{ flexWrap: "wrap" }}>{BRANDS.map((x) => <button type="button" key={x} className={`chip ${f.brands.includes(x) ? "on" : ""}`} onClick={() => toggle("brands", x)}>{x}</button>)}</div></div>
       <div className="field"><label>Years in business</label><input type="number" min={0} max={150} value={f.yearsInBusiness} onChange={set("yearsInBusiness")} /></div>
       <div className="field"><label>Rate guide</label><input value={f.rateGuide} onChange={set("rateGuide")} placeholder="Shop rate $145/hr · Road call $195" />
-        <div className="tiny muted">Customers see this with "plus HeyBigTruck platform service fee". Your final price is the quote you send in the app.</div></div>
+        <div className="tiny muted">Customers see this as your price. They pay no HeyBigTruck fee; our commission comes out of your payout. Your final price is the quote you send in the app.</div></div>
       <div className="field"><label>Photos</label><PhotoUpload value={f.photos} onChange={(photos) => setF({ ...f, photos })} max={8} /></div>
       <div className="card field"><div className="row between"><h3 style={{ margin: 0 }}>Verification documents</h3>
         <span className={`badge ${b.docs_status === "approved" ? "good" : b.docs_status === "pending" ? "warn" : "bad"}`}>{({ approved: "✓ verified", pending: "under review", rejected: "fix needed", expired: "expired", missing: "missing" } as any)[b.docs_status]}</span></div>
@@ -387,7 +386,7 @@ export function BusinessProfile() {
       <p className="small" style={{ marginTop: ".5rem" }}>Customer discounts (e.g. fleet rates): <b>{b.accepts_customer_discounts ? "you honor them" : "off"}</b>. HeyBigTruck turns this on or off with your agreement.</p>
     </div>
     <div style={{ marginTop: "1rem" }}><TrustPanel t={b.trust} /></div>
-    <div className="row wrap" style={{ marginTop: "1rem" }}><Link className="btn btn-primary" to="/fleet">🚛 Trucks & equipment</Link><Link className="btn" to="/plan">Plan & billing</Link><Link className="btn" to="/team">Team</Link><Link className="btn" to="/my-reviews">Reviews</Link></div>
+    <div className="row wrap" style={{ marginTop: "1rem" }}><Link className="btn btn-primary" to="/fleet">🚛 Trucks & equipment</Link><Link className="btn" to="/plan">Pricing & payouts</Link><Link className="btn" to="/team">Team</Link><Link className="btn" to="/my-reviews">Reviews</Link></div>
   </div>;
 }
 
@@ -397,21 +396,21 @@ export function PlanBilling() {
   const { data: b, reload } = useApi<any>("/provider/business", ["business"]);
   const { data: plans } = useApi<any[]>("/provider/plans");
   const owner = me?.provider_role === "owner";
-  // D1 pilot (subscriptions off): $0 a month for every provider. HeyBigTruck earns the platform service fee on jobs paid with Protected Payment.
+  // LP15 (Kris, Dec 11): no monthly plans. HeyBigTruck's only income is a commission taken from the payout of each job paid in the app.
   if (!config.features.subscriptions) return <div className="page">
-    <h1>Plan & billing</h1>
+    <h1>Pricing & payouts</h1>
     <div className="card" style={{ borderColor: "var(--accent)", borderWidth: 2 }}>
-      <div className="row between"><h3 style={{ margin: 0 }}>Pilot plan</h3><div><span className="bold" style={{ fontSize: "1.4rem" }}>$0</span><span className="small muted">/mo</span></div></div>
+      <div className="row between"><h3 style={{ margin: 0 }}>No monthly fee</h3><div><span className="bold" style={{ fontSize: "1.4rem" }}>$0</span><span className="small muted">/mo</span></div></div>
       <ul className="small" style={{ margin: ".5rem 0", paddingLeft: "1.1rem" }}>
-        <li>Free for every provider during the HeyBigTruck pilot. No card needed, no per-lead fee.</li>
+        <li>Free to join. No card needed, no sign-up fee, no per-lead fee.</li>
         <li>All live services (Repair, Tires, Towing) and your full service area.</li>
         <li>Every matching provider gets each alert at the same moment. Paying never buys an earlier alert or a higher place in search.</li>
-        <li>You keep your quote. The HeyBigTruck service fee is shown to the customer and added on their side.</li>
+        <li>HeyBigTruck's only charge is a commission on each job paid in the app. It is taken from your payout, and you see it on every quote before you send it and on every payout.</li>
+        <li>Customers pay your price and no HeyBigTruck fee.</li>
         <li>Payouts for jobs paid with Protected Payment go to your bank once Stripe is connected before launch.</li>
       </ul>
-      <span className="badge dark">Current plan</span>
     </div>
-    <p className="small muted">We'll tell you at least 30 days before any paid plan starts. Nothing changes without notice.</p>
+    <p className="small muted">We'll tell you before any change to the commission takes effect. Nothing changes without notice.</p>
   </div>;
   return <div className="page">
     <h1>Plan & billing</h1>

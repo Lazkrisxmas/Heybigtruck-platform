@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap, useMapEvents, Circle } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import { QUICK_REPLIES, REQUEST_STATUS_LABEL, SERVICES, activeServices, ACH_PROMPT_CENTS, MONEY_CODE_ISSUERS, PAY_METHODS } from "../../../shared/constants";
+import { QUICK_REPLIES, REQUEST_STATUS_LABEL, SERVICES, activeServices, ACH_PROMPT_CENTS, PAY_METHODS } from "../../../shared/constants";
 import { post, uploadFile, usd, when } from "../api";
 import { t } from "../i18n";
 import { Link } from "react-router-dom";
@@ -122,23 +122,22 @@ export function CallButton({ phone }: { phone?: string | null }) {
 }
 
 /**
- * One price breakdown for every side. Customer sees the all-in total with each fee on its own line.
- * Provider and admin also see the payout (quote minus the discounts the provider funds).
+ * One price breakdown for every side (LP15/LP16). The customer pays the provider's price, less any discount, and no fees.
+ * Provider and admin also see HeyBigTruck's commission and the payout (customer total minus commission).
  */
 export function PriceBreakdown({ b, view }: { b: any; view: "customer" | "provider" | "admin" }) {
   const discounts: any[] = typeof b.discounts === "string" ? JSON.parse(b.discounts) : b.discounts ?? [];
-  const line = (label: ReactNode, cents: number, cls = "") => <div className={`row between small ${cls}`} style={{ padding: ".15rem 0" }}><span>{label}</span><span style={{ whiteSpace: "nowrap" }}>{usd(cents)}</span></div>;
-  // All-in price first and most prominent (strictest state rule: Massachusetts 940 CMR 38), fee lines underneath.
-  const feeParts = [b.markup_cents > 0 ? `${Number(b.markup_percent)}%` : "", b.fee_cents > 0 ? usd(b.fee_cents) : ""].filter(Boolean).join(" + ");
+  const line = (label: ReactNode, cents: number, cls = "") => <div className={`row between small ${cls}`} style={{ padding: ".15rem 0" }}><span>{label}</span><span style={{ whiteSpace: "nowrap" }}>{cents < 0 ? "−" + usd(-cents) : usd(cents)}</span></div>;
+  // All-in price first and most prominent (strictest state rule: Massachusetts 940 CMR 38).
+  const commission = (b.markup_cents ?? 0) + (b.fee_cents ?? 0);
   return <div className="price">
     <div className="row between" style={{ alignItems: "baseline", paddingBottom: ".35rem", borderBottom: "1px solid var(--line)", marginBottom: ".3rem" }}>
       <span className="bold">{view === "customer" ? t("Total price") : "Customer pays"}</span><span className="bold" style={{ fontSize: "1.5rem" }}>{usd(b.total_cents)}</span></div>
-    <div className="tiny muted" style={{ paddingBottom: ".2rem" }}>{t("Includes all fees. Taxes, if any, shown at payment.")}</div>
+    <div className="tiny muted" style={{ paddingBottom: ".2rem" }}>{t("No HeyBigTruck fees. Taxes, if any, shown at payment.")}</div>
     {line(view === "customer" ? t("Service (provider's price)") : "Provider quote", b.quote_cents)}
-    {(b.markup_cents > 0 || b.fee_cents > 0) && line(`HeyBigTruck platform service fee (${feeParts})`, b.markup_cents + b.fee_cents, "muted")}
     {discounts.map((d) => <div key={d.id} className="row between small good-text" style={{ padding: ".15rem 0" }}><span>🏷️ {d.label}{view !== "customer" ? ` (${d.scope === "customer" ? "customer discount" : "provider discount"}, paid by provider)` : ""}</span><span style={{ whiteSpace: "nowrap" }}>−{usd(d.cents)}</span></div>)}
+    {view !== "customer" && commission > 0 && line(`HeyBigTruck commission (${Number(b.markup_percent)}%), taken from the payout`, -commission, "muted")}
     {view !== "customer" && <div className="row between small bold" style={{ paddingTop: ".2rem" }}><span>{view === "provider" ? "You receive" : "Provider payout"}</span><span>{usd(b.provider_payout_cents)}</span></div>}
-    {view === "admin" && <div className="row between small" style={{ paddingTop: ".2rem" }}><span>HeyBigTruck keeps</span><span>{usd(b.platform_cents)}</span></div>}
   </div>;
 }
 
@@ -150,35 +149,21 @@ export function PaidInAppNote() {
 
 /**
  * H15/H16 pay options, used by the driver's job page and the dispatcher's pay link.
- * Card, Apple Pay, Google Pay and bank (ACH) are simulated in the demo. Fleet money codes always wait for a staff check.
+ * Card, Apple Pay, Google Pay and bank (ACH), simulated in the demo. Fleet money codes were removed (LP15).
  */
 export function PayPanel({ total, onPay, askName }: { total: number; onPay: (body: any) => Promise<void>; askName?: boolean }) {
   const { config } = useAuth();
   const [method, setMethod] = useState<string>("card");
-  const [issuer, setIssuer] = useState<string>(MONEY_CODE_ISSUERS[0]);
-  const [code, setCode] = useState("");
-  const [codeDollars, setCodeDollars] = useState("");
   const [name, setName] = useState("");
-  const usesCode = method === "money_code" || method === "split";
-  const codeCents = Math.round(Number(codeDollars || 0) * 100);
-  const ready = (!askName || name.trim().length >= 2) && (!usesCode || code.trim().length >= 6) && (method !== "split" || (codeCents > 0 && codeCents < total));
+  const ready = !askName || name.trim().length >= 2;
   return <div className="stack" style={{ marginTop: ".5rem" }}>
     {total >= ACH_PROMPT_CENTS && method !== "ach" && <div className="alert info small" style={{ margin: 0 }}>💡 {t("Big job: bank transfer (ACH) usually costs your fleet less than a card.")}{" "}
       <button type="button" className="btn-link" onClick={() => setMethod("ach")}>{t("Use bank (ACH)")}</button></div>}
     <div className="bold small">{t("How do you want to pay?")}</div>
     <div className="chips" role="radiogroup" aria-label={t("How do you want to pay?")} style={{ flexWrap: "wrap" }}>{PAY_METHODS.map((m) =>
       <button key={m.id} type="button" role="radio" aria-checked={method === m.id} className={`chip ${method === m.id ? "on" : ""}`} onClick={() => setMethod(m.id)}>{t(m.label)}</button>)}</div>
-    {usesCode && <div className="card tight stack" style={{ margin: 0 }}>
-      <div className="row"><div className="field" style={{ width: 130, margin: 0 }}><label htmlFor="mci">{t("Money code issuer")}</label>
-        <select id="mci" value={issuer} onChange={(e) => setIssuer(e.target.value)}>{MONEY_CODE_ISSUERS.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div className="field grow" style={{ margin: 0 }}><label htmlFor="mc">{t("Money code")}</label><input id="mc" autoComplete="off" inputMode="text" maxLength={24} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} /></div></div>
-      {method === "split" && <div className="row"><div className="field grow" style={{ margin: 0 }}><label htmlFor="mca">{t("Amount on the money code ($)")}</label>
-        <input id="mca" type="number" min={1} step="0.01" value={codeDollars} onChange={(e) => setCodeDollars(e.target.value)} /></div>
-        <div className="small" style={{ alignSelf: "flex-end", paddingBottom: ".5rem" }}>{t("Rest on card")}: <b>{usd(Math.max(0, total - codeCents))}</b></div></div>}
-      <div className="tiny muted">{t("HeyBigTruck checks every money code with the issuer before the provider is paid. This usually takes a few minutes.")}</div></div>}
     {askName && <div className="field" style={{ margin: 0 }}><label htmlFor="pn">{t("Your name")}</label><input id="pn" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></div>}
-    <Action className="btn-primary btn-block btn-big" disabled={!ready} run={() => onPay({ expectedTotalCents: total, method, ...(usesCode ? { moneyCode: { issuer, code } } : {}),
-      ...(method === "split" ? { moneyCodeCents: codeCents } : {}), ...(askName ? { payerName: name } : {}) })}>{t("Approve & pay")} {usd(total)}</Action>
+    <Action className="btn-primary btn-block btn-big" disabled={!ready} run={() => onPay({ expectedTotalCents: total, method, ...(askName ? { payerName: name } : {}) })}>{t("Approve & pay")} {usd(total)}</Action>
     {config.demoMode && <div className="tiny muted center">{t("Demo: nothing is charged and no card or bank details are collected.")}</div>}
   </div>;
 }

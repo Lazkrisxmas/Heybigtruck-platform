@@ -162,7 +162,7 @@ export function ProviderProfile() {
       <div><span className="bold small">Services: </span>{p.categories.map(serviceLabel).join(", ")}</div>
       <div><span className="bold small">Hours: </span>{p.open_24_7 ? "Open 24/7" : p.hours}{p.mobile_service ? " · Comes to you" : ""}</div>
       {p.brands.length > 0 && <div><span className="bold small">Brands: </span>{p.brands.join(", ")}</div>}
-      {p.rate_guide && <div><span className="bold small">Rate guide: </span>{p.rate_guide} <span className="tiny muted">(plus HeyBigTruck platform service fee; you see the full total before you pay)</span></div>}
+      {p.rate_guide && <div><span className="bold small">Rate guide: </span>{p.rate_guide} <span className="tiny muted">(no HeyBigTruck fees; you see the full total before you pay)</span></div>}
     </div>
     <h2>Location</h2>
     <MapView pins={[{ lat: p.lat, lng: p.lng, label: p.name, radiusMiles: p.radius_miles }]} />
@@ -244,7 +244,7 @@ export function NewRequest() {
         <PinPicker lat={here.lat} lng={here.lng} onChange={(lat, lng) => setPin({ lat, lng })} />
         <div className="tiny muted" style={{ marginTop: ".25rem" }}>{t("Tap the map to move the pin. Your exact spot and phone are shared only with the provider who accepts.")}</div>
         <div className="tiny muted" style={{ marginTop: ".25rem" }}>📍 If you allow location, we also save where your phone is when you send this, to stop fake bookings. It's deleted after 90 days. You can say no and just use the pin. <a href="/policy/privacy" target="_blank">Privacy notice</a></div></div>
-      <div className="field"><label htmlFor="ad">{t("Landmark or address (optional)")}</label><input id="ad" placeholder="I-20 WB near exit 470, Pilot fuel island" value={f.address} onChange={set("address")} maxLength={200} /></div>
+      <div className="field"><label htmlFor="ad">{t("Landmark or address (optional)")}</label><input id="ad" placeholder="Westbound near exit 470, truck stop fuel island" value={f.address} onChange={set("address")} maxLength={200} /></div>
       <button className="btn-primary btn-block btn-big" disabled={busy || vinBad}>{busy ? t("Sending…") : provider ? t("Send to this provider") : t("Send to nearby providers")}</button>
     </form>
   </div>;

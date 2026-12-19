@@ -37,12 +37,11 @@ payLinkRouter.get("/:token", h(async (req, res) => {
       job: publicJob(r) });
     return;
   }
-  const quote = await one(`SELECT id, status, quote_cents, markup_percent, markup_cents, fee_cents, discount_cents, discounts, total_cents, provider_payout_cents, note, jump_percent
+  const quote = await one(`SELECT id, status, quote_cents, discount_cents, discounts, total_cents, note, jump_percent
       FROM quotes WHERE id=$1`, [l.quote_id]);
   const state = l.revoked_at ? "revoked" : new Date(l.expires_at) < new Date() ? "expired" : quote?.status !== "sent" ? "replaced" : "open";
   if (state === "open" && !l.opened_at) await q("UPDATE pay_links SET opened_at=now() WHERE id=$1", [l.id]);
-  const { provider_payout_cents: _p, ...q2 } = quote ?? {};
-  res.json({ state, expires_at: l.expires_at, sent_to_name: l.sent_to_name, job: publicJob(r), quote: state === "open" ? q2 : null });
+  res.json({ state, expires_at: l.expires_at, sent_to_name: l.sent_to_name, job: publicJob(r), quote: state === "open" ? quote : null });
 }));
 const publicJob = (r: any) => r && ({ id: r.id, service: r.service, truck_type: r.truck_type, truck_details: r.truck_details, vin: r.vin, unit_number: r.unit_number,
   driver_first_name: r.driver_first_name, company: r.company, provider_name: r.provider_name, provider_city: r.provider_city, provider_state: r.provider_state, provider_verified: r.provider_verified });

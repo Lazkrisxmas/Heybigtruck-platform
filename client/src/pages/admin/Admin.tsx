@@ -20,7 +20,7 @@ export function Overview() {
       <div className="kpi"><div className="v">{k.avg_accept_minutes ?? "—"}m</div><div className="l">Avg time to accept</div></div>
       <div className="kpi"><div className="v">{money(k.mrr_cents)}</div><div className="l">MRR (paying)</div></div>
       <div className="kpi"><div className="v">{k.on_trial}</div><div className="l">On free trial</div></div>
-      <div className="kpi"><div className="v">{money(k.platform_30d_cents)}</div><div className="l">Markup + fees 30d</div></div>
+      <div className="kpi"><div className="v">{money(k.platform_30d_cents)}</div><div className="l">Commission 30d</div></div>
       <div className="kpi"><div className="v">{k.to_verify}</div><div className="l">To verify</div></div>
       <div className="kpi"><div className="v">{k.flags_7d}</div><div className="l">Flags 7d</div></div>
     </div>
@@ -242,9 +242,9 @@ export function Audit() {
 const SWITCHES: [string, string, string][] = [
   ["payments_enabled", "In-app job payment", "Customers approve and pay the provider's quote in the app. Off: quotes stay on record, providers can close jobs without in-app payment."],
   ["discounts_enabled", "Discounts", "Provider and customer discounts show and apply at payment. Off: all discounts are hidden and not applied (nothing is deleted)."],
-  ["markup_enabled", "Markup & platform service fee", "HeyBigTruck's % and flat fee are added to new quotes. Off: new quotes carry no platform fee (sent quotes keep their price)."],
+  ["markup_enabled", "HeyBigTruck commission", "HeyBigTruck's % is taken from the provider's payout on new quotes. Customers never pay a fee. Off: providers keep the full price on new quotes (sent quotes keep their split)."],
   ["trip_fee_enabled", "Trip fee on late cancels (S6)", "Off by default. On: customers who cancel after the provider is on the way see and are recorded for the trip fee below (charged once real payments go live)."],
-  ["subscriptions_enabled", "Provider monthly plans (D1)", "Off for the pilot: every provider is on the $0 plan, with no subscription check and no plan caps on services or area. HeyBigTruck earns the platform service fee (Markup & fees) on jobs paid in the app. On: Basic / Pro / Premium prices show and providers can switch plans."],
+  ["subscriptions_enabled", "Provider monthly plans (D1)", "Off for the pilot: every provider is on the $0 plan, with no subscription check and no plan caps on services or area. HeyBigTruck earns only its commission on jobs paid in the app. Keep this off: monthly plans are not part of the business model (Kris, Dec 11). On: Basic / Pro / Premium prices show and providers can switch plans."],
   ["extra_services_enabled", "Parts, rental and financing (D3)", "Off for the pilot: customers see Repair, Tires and Towing only. On: the Phase 2 services come back (nothing was deleted). Owner or Operations."],
   ["sms_alerts_enabled", "Urgent-request texts to providers (H17)", "Texts go only to provider staff who opted in. Live sending needs Twilio and A2P 10DLC registration. Owner or Operations."],
 ];

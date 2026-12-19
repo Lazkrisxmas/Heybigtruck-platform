@@ -7,7 +7,7 @@ export const brand = {
   name: "HeyBigTruck",
   domain: "heybigtruck.com",
   tagline: "Down? Call HeyBigTruck.",
-  subline: "Repair, tires and towing for trucks and equipment. Dallas–Fort Worth.",
+  subline: "Repair, tires and towing for trucks and equipment. Launching soon.",
   honesty: "We find the fix. We don't own the shops.",
   logo: { onLight: "/brand/logo-colour-on-white.png", onDark: "/brand/logo-white-on-black.png" },
   colors: {

@@ -11,7 +11,7 @@ import { textDispatcher, textUrgentAlerts } from "../lib/sms.ts";
 import crypto from "node:crypto";
 import { toAdmins, toProvider, toUser } from "../lib/realtime.ts";
 import { audit } from "../lib/auth.ts";
-import { providerDiscountBadges } from "../lib/pricing.ts";
+import { customerQuote, providerDiscountBadges } from "../lib/pricing.ts";
 import { getSettings } from "../lib/settings.ts";
 import { addFlag, enforced, requestRisk, userRisk } from "../lib/risk.ts";
 import { deleteCustomer } from "../lib/privacy.ts";
@@ -214,7 +214,7 @@ customerRouter.get("/requests/:id", h(async (req, res) => {
   }
   const target = r.target_provider_id ? await one("SELECT id, name FROM providers WHERE id=$1", [r.target_provider_id]) : null;
   const alerted = await one<{ n: number }>("SELECT count(*)::int n FROM request_offers WHERE request_id=$1 AND notify_at<=now()", [id]);
-  const quote = await one("SELECT * FROM quotes WHERE request_id=$1 AND status IN ('sent','paid') ORDER BY created_at DESC LIMIT 1", [id]);
+  const quote = customerQuote(await one("SELECT * FROM quotes WHERE request_id=$1 AND status IN ('sent','paid') ORDER BY created_at DESC LIMIT 1", [id]));
   const payment = await one(`SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, status, created_at, method, payer, payer_name, parts, refunded_cents,
       created_at > now() - make_interval(days => $2) AS dispute_open_window FROM payments WHERE request_id=$1`, [id, DISPUTE_WINDOW_DAYS]);
   const payLink = await one(`SELECT sent_to_name, sent_to, expires_at, opened_at, created_at FROM pay_links
@@ -460,7 +460,7 @@ export async function receiptFor(id: number, customerId: number) {
   const payment = await one(`SELECT id, total_cents, discount_cents, card_brand, card_last4, simulated, created_at, quote_id, method, status, payer, payer_name, parts, refunded_cents
       FROM payments WHERE request_id=$1`, [id]);
   if (!payment) return null;
-  const quote = await one("SELECT quote_cents, markup_percent, markup_cents, fee_cents, discount_cents, discounts, total_cents, note FROM quotes WHERE id=$1", [payment.quote_id]);
+  const quote = await one("SELECT quote_cents, discount_cents, discounts, total_cents, note FROM quotes WHERE id=$1", [payment.quote_id]);
   // Batch 1 fleet field: first quote vs. what was paid, so a fleet can see price changes at a glance.
   const first = await one("SELECT total_cents FROM quotes WHERE request_id=$1 ORDER BY created_at, id LIMIT 1", [id]);
   return { ...r, payment, quote, first_quote_total_cents: first?.total_cents ?? null, receipt_no: `HBT-${String(payment.id).padStart(6, "0")}` };
@@ -470,7 +470,7 @@ const CSV_COLS: [string, (r: any) => unknown][] = [
   ["Receipt", (r) => r.receipt_no], ["Paid at", (r) => new Date(r.payment.created_at).toISOString()], ["Request #", (r) => r.id],
   ["Unit #", (r) => r.unit_number], ["VIN", (r) => r.vin], ["Truck type", (r) => r.truck_type], ["Truck", (r) => r.truck_details],
   ["Service", (r) => r.service], ["Provider", (r) => r.provider_name], ["Provider city", (r) => r.provider_city && `${r.provider_city}, ${r.provider_state}`],
-  ["Provider price", (r) => cents(r.quote?.quote_cents)], ["Platform service fee", (r) => cents((r.quote?.markup_cents ?? 0) + (r.quote?.fee_cents ?? 0))],
+  ["Provider price", (r) => cents(r.quote?.quote_cents)],
   ["Discount", (r) => cents(r.quote?.discount_cents)], ["Total", (r) => cents(r.payment.total_cents)], ["Refunded", (r) => cents(r.payment.refunded_cents)],
   ["Method", (r) => r.payment.card_brand], ["Payment status", (r) => r.payment.status], ["Paid by", (r) => r.payment.payer === "dispatcher" ? `Dispatcher: ${r.payment.payer_name}` : "Driver"],
   ["Demo (no real charge)", (r) => r.payment.simulated ? "yes" : "no"],

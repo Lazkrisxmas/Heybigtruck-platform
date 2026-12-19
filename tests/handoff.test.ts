@@ -150,39 +150,16 @@ test("H10: a link dies when the quote is replaced, when a new link is sent, or w
   await other.post(`/api/customer/requests/${id}/quotes/${q2.body.quoteId}/pay-link`).set(H).send({ name: "Me" }).expect(409);
 });
 
-test("H16: fleet money codes wait for a Finance check; the full code is wiped after; rejected codes reopen the quote", async () => {
+test("LP15: fleet money codes and splits are no longer accepted; card still works", async () => {
   const a = await quotedJob();
-  await a.c.post(`/api/customer/requests/${a.id}/quotes/${a.qid}/pay`).set(H).send({ expectedTotalCents: a.total, method: "money_code" }).expect(400);
-  const r = await a.c.post(`/api/customer/requests/${a.id}/quotes/${a.qid}/pay`).set(H).send({ expectedTotalCents: a.total, method: "money_code", moneyCode: { issuer: "Comdata", code: "cd-778899001" } }).expect(200);
-  assert.equal(r.body.pending, true);
-  let pay = await one("SELECT * FROM payments WHERE request_id=$1", [a.id]);
-  assert.equal(pay.status, "pending_verification");
-  assert.equal(pay.payout_hold, true);
-  assert.equal(pay.money_code_secret, "CD-778899001");
-  const support = await demoAgent("admin_role='support'");
-  const sv = await support.get("/api/admin/payments").expect(200);
-  assert.equal(sv.body.rows.find((x: any) => x.id === pay.id).money_code, null, "support can't see full codes");
-  await support.post(`/api/admin/payments/${pay.id}/money-code`).set(H).send({ decision: "verified" }).expect(403);
-  const fin = await demoAgent("admin_role='finance'");
-  const fv = await fin.get("/api/admin/payments").expect(200);
-  assert.equal(fv.body.rows.find((x: any) => x.id === pay.id).money_code, "CD-778899001");
-  await fin.post(`/api/admin/payments/${pay.id}/money-code`).set(H).send({ decision: "verified" }).expect(200);
-  pay = await one("SELECT * FROM payments WHERE request_id=$1", [a.id]);
+  await a.c.post(`/api/customer/requests/${a.id}/quotes/${a.qid}/pay`).set(H).send({ expectedTotalCents: a.total, method: "money_code", moneyCode: { issuer: "Comdata", code: "cd-778899001" } }).expect(400);
+  await a.c.post(`/api/customer/requests/${a.id}/quotes/${a.qid}/pay`).set(H).send({ expectedTotalCents: a.total, method: "split", moneyCodeCents: 10000, moneyCode: { issuer: "EFS", code: "EFS123456" } }).expect(400);
+  assert.equal(await one("SELECT 1 FROM payments WHERE request_id=$1", [a.id]), undefined);
+  const r = await a.c.post(`/api/customer/requests/${a.id}/quotes/${a.qid}/pay`).set(H).send({ expectedTotalCents: a.total, method: "ach" }).expect(200);
+  assert.equal(r.body.pending, false);
+  const pay = await one("SELECT * FROM payments WHERE request_id=$1", [a.id]);
   assert.equal(pay.status, "paid");
   assert.equal(pay.money_code_secret, null);
-  assert.equal(pay.payout_hold, false);
-
-  const b = await quotedJob();
-  await b.c.post(`/api/customer/requests/${b.id}/quotes/${b.qid}/pay`).set(H).send({ expectedTotalCents: b.total, method: "split", moneyCodeCents: b.total, moneyCode: { issuer: "EFS", code: "EFS123456" } }).expect(400);
-  await b.c.post(`/api/customer/requests/${b.id}/quotes/${b.qid}/pay`).set(H).send({ expectedTotalCents: b.total, method: "split", moneyCodeCents: 10000, moneyCode: { issuer: "EFS", code: "EFS123456" } }).expect(200);
-  const bp = await one("SELECT * FROM payments WHERE request_id=$1", [b.id]);
-  assert.deepEqual(bp.parts.map((x: any) => x.cents), [10000, b.total - 10000]);
-  await fin.post(`/api/admin/payments/${bp.id}/money-code`).set(H).send({ decision: "rejected" }).expect(400); // reason needed
-  await fin.post(`/api/admin/payments/${bp.id}/money-code`).set(H).send({ decision: "rejected", note: "EFS says code already used" }).expect(200);
-  assert.equal(await one("SELECT 1 FROM payments WHERE request_id=$1", [b.id]), undefined);
-  const seen = await b.c.get(`/api/customer/requests/${b.id}`).expect(200);
-  assert.equal(seen.body.quote.status, "sent", "driver can pay another way");
-  await b.c.post(`/api/customer/requests/${b.id}/quotes/${b.qid}/pay`).set(H).send({ expectedTotalCents: b.total, method: "card" }).expect(200);
 });
 
 test("D2: disputes within 7 days hold the payout; the provider answers once; staff decide a partial refund", async () => {

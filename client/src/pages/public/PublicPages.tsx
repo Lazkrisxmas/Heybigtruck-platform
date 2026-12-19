@@ -8,17 +8,17 @@ function PublicShell({ children }: { children: React.ReactNode }) {
 }
 
 /** D2 Dispute & Refund Policy. Combines main's workflow (D2) with PR 2's formal wording (C1, approved 2026-12-10).
- *  Every statement must match the code (DISPUTE_WINDOW_DAYS, payout hold, one provider response, staff decision). Pilot version; attorney review pending. */
+ *  Every statement must match the code (DISPUTE_WINDOW_DAYS, payout hold, one provider response, staff decision). Pre-launch version; attorney review pending. */
 export function DisputePolicy() {
   return <PublicShell>
     <h1>Dispute & Refund Policy</h1>
-    <p className="small muted">Effective date: {UPDATED}. This policy applies to jobs in the {brand.name} pilot in the Dallas–Fort Worth area that are paid with Protected Payment in the app. Full Terms of Service will replace it before general launch.</p>
+    <p className="small muted">Effective date: {UPDATED}. This policy applies to jobs that are paid with Protected Payment in the {brand.name} app. It is a pre-launch version; full Terms of Service will replace it before general launch.</p>
     <div className="card stack">
       <Section title="Overview">
         <p style={{ margin: ".25rem 0" }}>When you approve a quote and pay through {brand.name}, your payment is covered by this policy. If something goes wrong, you may open a dispute within {DISPUTE_WINDOW_DAYS} days of payment. The provider's payout for that job is held while a member of our staff reviews the job record and both sides of the matter.</p>
       </Section>
       <Section title="Protected Payment">
-        <p style={{ margin: ".25rem 0" }}>Protected Payment covers jobs paid in the app by card, Apple Pay, Google Pay, bank transfer (ACH), fleet money code, or a split between a money code and a card, including payments made by a dispatcher through a pay link. Payments made outside the app, such as cash, Zelle or a card reader in the provider's vehicle, are not covered.</p>
+        <p style={{ margin: ".25rem 0" }}>Protected Payment covers jobs paid in the app by card, Apple Pay, Google Pay or bank transfer (ACH), including payments made by a dispatcher through a pay link. Payments made outside the app, such as cash, Zelle or a card reader in the provider's vehicle, are not covered.</p>
       </Section>
       <Section title="What this policy covers">
         <ul style={ul}>
@@ -55,27 +55,27 @@ export function DisputePolicy() {
         <p style={{ margin: ".25rem 0" }}>You may contact your card issuer or bank at any time. We recommend opening a dispute with us first, because it is usually faster.</p>
       </Section>
       <Section title="For providers">
-        <p style={{ margin: ".25rem 0" }}>Providers may report a fake or abusive request from the job page. A customer who files false disputes may have their account blocked. During the pilot providers pay no monthly fee; if monthly plans are introduced later, plan fees are not refundable except where required by law.</p>
+        <p style={{ margin: ".25rem 0" }}>Providers may report a fake or abusive request from the job page. A customer who files false disputes may have their account blocked. Providers pay no sign-up or monthly fee. The {brand.name} commission on a job is deducted from the provider's payout and is shown on every quote and payout.</p>
       </Section>
       <Section title="Contact">
         <p style={{ margin: ".25rem 0" }}>For questions about this policy, contact {brand.supportEmail} with your receipt number.</p>
       </Section>
     </div>
-    <p className="tiny muted" style={{ marginTop: "1rem" }}><Link to="/policy/privacy">Privacy notice</Link> · <Link to="/policy/terms">Pilot terms</Link><br />{brand.name} connects you with independent providers. Each provider is responsible for its own work.</p>
+    <p className="tiny muted" style={{ marginTop: "1rem" }}><Link to="/policy/privacy">Privacy notice</Link> · <Link to="/policy/terms">Terms of use</Link><br />{brand.name} connects you with independent providers. Each provider is responsible for its own work.</p>
   </PublicShell>;
 }
 
-const UPDATED = "December 10, 2026";
+const UPDATED = "December 19, 2026";
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <><h3 style={{ margin: ".6rem 0 0" }}>{title}</h3><div className="small">{children}</div></>;
 }
 const ul = { margin: ".25rem 0", paddingLeft: "1.1rem" };
 
-/** L1: privacy notice. Every statement here must match what the code does; change both together. Pilot version, attorney review pending. */
+/** L1: privacy notice. Every statement here must match what the code does; change both together. Pre-launch version, attorney review pending. */
 export function PrivacyPolicy() {
   return <PublicShell>
     <h1>Privacy notice</h1>
-    <p className="small muted">Effective date: {UPDATED}. This notice applies to the {brand.name} pilot in the Dallas–Fort Worth area. We will notify you in the app before any material change takes effect.</p>
+    <p className="small muted">Effective date: {UPDATED}. This notice applies to the {brand.name} website and app. We will notify you in the app before any material change takes effect.</p>
     <div className="card stack">
       <Section title="Overview">
         <p style={{ margin: ".25rem 0" }}>{brand.name} collects only the information needed to connect you with a provider, process payment and keep the service safe. We do not sell personal data, share it for targeted advertising, or use advertising or tracking cookies. You may download or delete your data at any time from the Account page.</p>
@@ -86,8 +86,7 @@ export function PrivacyPolicy() {
           <li><b>Account information:</b> your name, mobile number and company, and, if you choose to add them, your fleet size and your dispatcher's name, phone number and email address. For business accounts, also email address, team members, business details, license, insurance documents by type with their expiry dates, and USDOT number.</li>
           <li><b>Job information:</b> the service requested, vehicle details (type, year, make, model, VIN and unit number), the problem description, photos you upload, chat messages, quotes, reviews and receipts.</li>
           <li><b>Location information:</b> the map pin and landmark you select for the vehicle and, with your device permission, your phone's location at the time you submit a request, which we use to detect fraudulent bookings. For providers, live location while traveling to a job, and the location and time recorded with arrival and vehicle photos.</li>
-          <li><b>Payment information:</b> the amount, the payment method (card, Apple Pay, Google Pay, bank transfer, fleet money code, or a split between a money code and a card), and the brand and last four digits. Full card and bank account numbers are handled by our payment processor; we do not receive or store them. When a dispatcher pays through a pay link, we record the name they provide.</li>
-          <li><b>Fleet money codes:</b> when you pay with a Comdata, EFS or WEX money code, we keep the full code only until our finance staff confirm it with the issuer. It is then deleted, and only its last four digits remain on the payment record. A code that has not been checked is deleted after 7 days.</li>
+          <li><b>Payment information:</b> the amount, the payment method (card, Apple Pay, Google Pay or bank transfer), and the brand and last four digits. Full card and bank account numbers are handled by our payment processor; we do not receive or store them. When a dispatcher pays through a pay link, we record the name they provide.</li>
           <li><b>Pay link details:</b> the name and phone number or email address you enter when you send a pay link to a dispatcher.</li>
           <li><b>Disputes:</b> the reason and details you provide when you open a dispute, the provider's response, and our decision.</li>
           <li><b>Optional profile information:</b> ZIP code, fleet size, repair spending and preferred language (English or Spanish), collected only with your consent.</li>
@@ -99,7 +98,7 @@ export function PrivacyPolicy() {
         <ul style={ul}>
           <li>To send your request to nearby providers and connect you with the provider who accepts it.</li>
           <li>To process payments, issue receipts, and resolve disputes and refunds.</li>
-          <li>To protect users and prevent fraud, including detecting fake accounts and bookings, deceptive links and requests to pay outside the app. Our systems review in-app chat messages for these purposes. Flagged activity is reviewed by our staff, and during the pilot no account is blocked without staff review.</li>
+          <li>To protect users and prevent fraud, including detecting fake accounts and bookings, deceptive links and requests to pay outside the app. Our systems review in-app chat messages for these purposes. Flagged activity is reviewed by our staff, and no account is blocked without staff review.</li>
           <li>To send sign-in codes, job updates and pay links by text message, and, for providers who opt in, urgent job alerts (see "Text messages" below).</li>
           <li>To show the app in your preferred language.</li>
           <li>To improve our service using aggregated information, such as jobs per week. We do not build advertising profiles.</li>
@@ -112,7 +111,7 @@ export function PrivacyPolicy() {
           <li><b>Pay link recipients:</b> the person you send a pay link to sees your first name and company, the job, the vehicle (including unit number and VIN), the provider and the price. They do not see your location or phone number.</li>
           <li><b>Disputes:</b> if you open a dispute, the provider on that job sees the reason and details you give, and both of you see our decision.</li>
           <li><b>The public:</b> published reviews show your first name only.</li>
-          <li><b>Service providers:</b> companies that provide hosting, database, payment and text-message services to {brand.name}, under contract and only to operate our service. To confirm a fleet money code, our finance staff share the code with the company that issued it.</li>
+          <li><b>Service providers:</b> companies that provide hosting, database, payment and text-message services to {brand.name}, under contract and only to operate our service.</li>
           <li><b>Legal and safety:</b> when required by a valid legal request, or when necessary to protect the safety of any person.</li>
         </ul>
         <p style={{ margin: ".25rem 0" }}>We do not sell personal data. We do not share it for targeted advertising.</p>
@@ -123,7 +122,6 @@ export function PrivacyPolicy() {
           <li>Phone location recorded at request time, and device and network identifiers: deleted after 90 days.</li>
           <li>Provider live location: deleted when the trip ends.</li>
           <li>Record of text messages sent (phone number and message): deleted after 90 days.</li>
-          <li>Full fleet money codes: deleted once checked by our staff, and in any case after 7 days.</li>
           <li>The phone number or email address entered for a pay link: deleted 30 days after the link is created.</li>
           <li>Job, payment and dispute records: retained for as long as tax, payment and dispute requirements apply. If you delete your account, these records are kept without your name.</li>
           <li>Blocked phone numbers: retained to prevent repeat fraud.</li>
@@ -144,7 +142,7 @@ export function PrivacyPolicy() {
       </Section>
 
       <Section title="Security">
-        <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and hashed tokens; a pay link can be paid once and expires after 24 hours. Staff access is limited by role (for example, only finance staff and the owner can see a full money code), and staff actions are logged. If a security incident affects your personal data, we will notify you as required by law.</p>
+        <p style={{ margin: ".25rem 0" }}>Connections are encrypted. Sign-in and pay links use one-time codes and hashed tokens; a pay link can be paid once and expires after 24 hours. Staff access is limited by role (for example, only finance staff and the owner can change payment settings), and staff actions are logged. If a security incident affects your personal data, we will notify you as required by law.</p>
       </Section>
 
       <Section title="Waitlist and questions from our website">
@@ -169,15 +167,15 @@ export function PrivacyPolicy() {
         <p style={{ margin: ".25rem 0" }}>For questions or privacy requests, contact {brand.supportEmail}.</p>
       </Section>
     </div>
-    <p className="tiny muted" style={{ marginTop: "1rem" }}>See also: <Link to="/policy/terms">Pilot terms</Link> · <Link to="/policy/disputes">Dispute & refund policy</Link></p>
+    <p className="tiny muted" style={{ marginTop: "1rem" }}>See also: <Link to="/policy/terms">Terms of use</Link> · <Link to="/policy/disputes">Dispute & refund policy</Link></p>
   </PublicShell>;
 }
 
-/** L2: pilot terms. Short, plain, attorney review pending. */
+/** L2: pre-launch terms of use. Short, formal, attorney review pending. */
 export function TermsPage() {
   return <PublicShell>
-    <h1>Pilot terms of use</h1>
-    <p className="small muted">Effective date: {UPDATED}. These terms apply to the {brand.name} pilot in the Dallas–Fort Worth area. Full Terms of Service will replace them before general launch, and we will notify you in the app before any material change takes effect.</p>
+    <h1>Terms of use</h1>
+    <p className="small muted">Effective date: {UPDATED}. These are pre-launch terms for the {brand.name} website and app. Full Terms of Service will replace them before general launch, and we will notify you in the app before any material change takes effect.</p>
     <div className="card stack">
       <Section title="Overview">
         <p style={{ margin: ".25rem 0" }}>{brand.name} is a marketplace that connects truck owners, drivers and fleets with independent repair, tire and towing providers. By creating an account or using the service, you agree to these terms, our <Link to="/policy/privacy">privacy notice</Link> and our <Link to="/policy/disputes">dispute and refund policy</Link>.</p>
@@ -187,10 +185,10 @@ export function TermsPage() {
       </Section>
       <Section title="Pricing and payment">
         <ul style={ul}>
-          <li>Providers set their own prices. Each quote shows the total price, including the {brand.name} service fee, before you approve it.</li>
+          <li>Providers set their own prices. Each quote shows the total price before you approve it. Customers pay no {brand.name} fee.</li>
           <li>Any price change requires a new quote that you approve in the app.</li>
           <li>Payments made in the app include a receipt, a job record and access to our dispute and refund policy. Payments made outside the app are not covered.</li>
-          <li>Providers are not charged a plan fee during the pilot.</li>
+          <li>Providers pay no sign-up or monthly fee. {brand.name} charges providers a commission on each job paid in the app. The commission is deducted from the provider's payout and is shown on every quote and payout.</li>
         </ul>
       </Section>
       <Section title="Safety and fraud prevention">

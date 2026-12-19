@@ -54,8 +54,8 @@ const ES_LABELS: Record<string, string> = {
   "A truck service app": "Una app de servicio", "Facebook groups": "Grupos de Facebook", "A shop I already know": "Un taller que ya conozco", "How would you want to pay?": "¿Cómo le gustaría pagar?",
   "Card": "Tarjeta", "Fleet card or money code": "Tarjeta de flota o money code", "My company pays": "Paga mi compañía", "Cash": "Efectivo",
   "Where do most of your jobs come from today?": "¿De dónde vienen la mayoría de sus trabajos hoy?", "Repeat customers": "Clientes que regresan", "Directories or apps": "Directorios o apps",
-  "Fleets or brokers": "Flotas o brokers", "Which would you rather pay?": "¿Qué preferiría pagar?", "A monthly plan": "Un plan mensual", "A fee per job": "Una comisión por trabajo",
-  "Free, with paid priority alerts": "Gratis, con avisos prioritarios pagados", "How far will you drive for a roadside job?": "¿Qué tan lejos maneja para un trabajo en carretera?",
+  "Fleets or brokers": "Flotas o brokers", "What does it cost you to get one new job today?": "¿Cuánto le cuesta hoy conseguir un trabajo nuevo?",
+  "Nothing, word of mouth": "Nada, de boca en boca", "Under $25": "Menos de $25", "$25 to $75": "De $25 a $75", "More than $75": "Más de $75", "Not sure": "No estoy seguro", "How far will you drive for a roadside job?": "¿Qué tan lejos maneja para un trabajo en carretera?",
   "What should we build that nobody does well today?": "¿Qué deberíamos construir que nadie hace bien hoy?",
 };
 const L = (lang: Lang, s: string) => (lang === "es" ? ES_LABELS[s] ?? s : s);
