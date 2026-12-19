@@ -173,9 +173,10 @@ export const COVERAGE: [number, string, CoverageStatus, string, string][] = [
 ];
 
 /* ---------- H15/H16 payment methods (Protected Payment). Never call this "escrow". ---------- */
+/** LP15 (Kris, Dec 11): fleet money codes and money-code splits are no longer offered. Old rows keep their method. */
 export const PAY_METHODS = [
   { id: "card", label: "Card" }, { id: "apple_pay", label: "Apple Pay" }, { id: "google_pay", label: "Google Pay" },
-  { id: "ach", label: "Bank (ACH)" }, { id: "money_code", label: "Fleet money code" }, { id: "split", label: "Split" },
+  { id: "ach", label: "Bank (ACH)" },
 ] as const;
 export type PayMethod = (typeof PAY_METHODS)[number]["id"];
 export const PAY_METHOD_IDS = PAY_METHODS.map((m) => m.id) as [PayMethod, ...PayMethod[]];

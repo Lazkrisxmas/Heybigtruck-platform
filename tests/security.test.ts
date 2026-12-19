@@ -267,14 +267,16 @@ test("the live app refuses to start with demo mode on", () => {
 /* ---------------- Quotes, in-app payment, discounts, markup (V3, V20, V21) ---------------- */
 const { computeBreakdown } = await import("../server/lib/pricing.ts");
 
-test("pricing math: markup on the price before discount, provider pays the discount", () => {
-  // Kris's example: $500 quote, 10% provider discount, 8% markup + $15 fee.
+test("pricing math (LP15): customer pays no fee, commission comes out of the payout, provider pays the discount", () => {
+  // $500 quote, 10% provider discount, 8% commission. A stray flat fee is ignored: customers never pay one.
   const b = computeBreakdown(50000, { percent: 8, feeCents: 1500, ruleId: 1, scope: "global" }, [{ id: 1, scope: "provider", kind: "percent", percent: 10 }]);
-  assert.equal(b.markup_cents, 4000);
   assert.equal(b.discount_cents, 5000);
-  assert.equal(b.total_cents, 50500);
-  assert.equal(b.provider_payout_cents, 45000);
-  assert.equal(b.platform_cents, 5500);
+  assert.equal(b.total_cents, 45000, "customer pays the price after discount, nothing added");
+  assert.equal(b.markup_cents, 3600, "commission is 8% of what the customer paid");
+  assert.equal(b.fee_cents, 0);
+  assert.equal(b.provider_payout_cents, 41400);
+  assert.equal(b.platform_cents, 3600);
+  assert.equal(b.total_cents, b.provider_payout_cents + b.platform_cents);
   // Best of each side applies once, and discounts never exceed the quote.
   const big = computeBreakdown(10000, { percent: 0, feeCents: 0, ruleId: null, scope: "none" },
     [{ id: 1, scope: "provider", kind: "amount", amount_cents: 8000 }, { id: 2, scope: "provider", kind: "percent", percent: 5 }, { id: 3, scope: "customer", kind: "amount", amount_cents: 5000 }]);
@@ -302,20 +304,25 @@ test("end to end: discount disclosed to provider, customer pays the server's pri
   assert.deepEqual(offer.discounts.map((d: any) => d.label), ["10% off"], "provider sees the discount before accepting");
   await p1.agent.post(`/api/provider/offers/${r.body.id}/accept`).set(H).expect(200);
   const qt = await p1.agent.post(`/api/provider/jobs/${r.body.id}/quote`).set(H).send({ amountCents: 50000, totalCents: 1 }).expect(201);
-  assert.equal(qt.body.total_cents, 50500, "client can't set the total");
-  assert.equal(qt.body.provider_payout_cents, 45000);
+  assert.equal(qt.body.total_cents, 45000, "client can't set the total");
+  assert.equal(qt.body.provider_payout_cents, 41400);
+  assert.equal(qt.body.platform_cents, 3600, "provider sees the commission");
   const seen = await c.get(`/api/customer/requests/${r.body.id}`).expect(200);
-  assert.equal(seen.body.quote.total_cents, 50500);
+  assert.equal(seen.body.quote.total_cents, 45000);
+  for (const k of ["markup_percent", "markup_cents", "fee_cents", "provider_payout_cents", "platform_cents"]) assert.equal(seen.body.quote[k], undefined, `customer doesn't see ${k}`);
   await c.post(`/api/customer/requests/${r.body.id}/quotes/${qt.body.quoteId}/pay`).set(H).send({ expectedTotalCents: 100 }).expect(409);
   const other = await signupCustomer("Not Mine");
-  await other.post(`/api/customer/requests/${r.body.id}/quotes/${qt.body.quoteId}/pay`).set(H).send({ expectedTotalCents: 50500 }).expect(404);
-  await c.post(`/api/customer/requests/${r.body.id}/quotes/${qt.body.quoteId}/pay`).set(H).send({ expectedTotalCents: 50500 }).expect(200);
-  await c.post(`/api/customer/requests/${r.body.id}/quotes/${qt.body.quoteId}/pay`).set(H).send({ expectedTotalCents: 50500 }).expect(409);
+  await other.post(`/api/customer/requests/${r.body.id}/quotes/${qt.body.quoteId}/pay`).set(H).send({ expectedTotalCents: 45000 }).expect(404);
+  await c.post(`/api/customer/requests/${r.body.id}/quotes/${qt.body.quoteId}/pay`).set(H).send({ expectedTotalCents: 45000 }).expect(200);
+  await c.post(`/api/customer/requests/${r.body.id}/quotes/${qt.body.quoteId}/pay`).set(H).send({ expectedTotalCents: 45000 }).expect(409);
   await p1.agent.post(`/api/provider/jobs/${r.body.id}/quote`).set(H).send({ amountCents: 1000 }).expect(409); // already paid
   await c.post(`/api/customer/requests/${r.body.id}/cancel`).set(H).expect(409); // paid jobs can't be cancelled by the customer
   const pay = await one("SELECT * FROM payments WHERE request_id=$1", [r.body.id]);
-  assert.equal(pay.total_cents, 50500);
-  assert.equal(pay.platform_cents, 5500);
+  assert.equal(pay.total_cents, 45000);
+  assert.equal(pay.platform_cents, 3600);
+  assert.equal(pay.provider_payout_cents, 41400);
+  const job = await p1.agent.get(`/api/provider/jobs/${r.body.id}`).expect(200);
+  assert.equal(job.body.payment.commission_cents, 3600, "LP16: commission shown on the payout");
   assert.equal(pay.simulated, true);
 });
 
@@ -347,7 +354,7 @@ test("customer-side discounts only apply with providers who ticked the box", asy
   await finance.post(`/api/admin/providers/${p1.id}/customer-discounts`).set(H).send({ enabled: true }).expect(200);
   const on = await p1.agent.post(`/api/provider/jobs/${r.body.id}/quote-preview`).set(H).send({ amountCents: 30000 }).expect(200);
   assert.equal(on.body.discount_cents, 2000);
-  assert.equal(on.body.total_cents, 30000 + 2400 + 1500 - 2000);
+  assert.equal(on.body.total_cents, 30000 - 2000);
 });
 
 test("only finance (or owner) can set markup; support can't add discounts", async () => {

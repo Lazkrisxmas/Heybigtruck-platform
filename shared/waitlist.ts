@@ -44,8 +44,9 @@ export const POLL: Record<Side, PollQuestion[]> = {
   provider: [
     { id: "lead_source", q: "Where do most of your jobs come from today?", kind: "one",
       options: o([["repeat", "Repeat customers"], ["google", "Google"], ["directories", "Directories or apps"], ["fleets", "Fleets or brokers"], ["facebook", "Facebook"]]) },
-    { id: "pricing", q: "Which would you rather pay?", kind: "one",
-      options: o([["monthly", "A monthly plan"], ["per_job", "A fee per job"], ["free_priority", "Free, with paid priority alerts"]]) },
+    // LP15: no monthly plans. What providers pay for a job today helps Kris set the commission %.
+    { id: "lead_cost", q: "What does it cost you to get one new job today?", kind: "one",
+      options: o([["nothing", "Nothing, word of mouth"], ["under_25", "Under $25"], ["25_75", "$25 to $75"], ["over_75", "More than $75"], ["not_sure", "Not sure"]]) },
     { id: "radius", q: "How far will you drive for a roadside job?", kind: "one",
       options: o([["10", "10 miles"], ["25", "25 miles"], ["50", "50 miles"], ["100", "100+ miles"]]) },
   ],

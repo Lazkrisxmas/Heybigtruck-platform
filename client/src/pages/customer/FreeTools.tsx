@@ -17,7 +17,7 @@ export function HelpButton() {
   return <div className="card stack" style={{ margin: ".75rem 0 1rem", borderColor: "var(--accent)", borderWidth: 2 }}>
     <Action className="btn btn-primary btn-block btn-big" run={async () => { await post("/customer/signals/help-tap", {}); setNoted(true); }}>🚨 Request help</Action>
     {noted ? <p className="small" style={{ margin: 0 }}><b>Coming soon to your area.</b> We noted that you needed help and will text you when booking opens. In danger now? Call 911.</p>
-      : <p className="small muted" style={{ margin: 0 }}>Booking opens in Dallas–Fort Worth soon. Tap to tell us you need it; the free tools below work today.</p>}
+      : <p className="small muted" style={{ margin: 0 }}>Booking is launching soon. Tap to tell us you need it; the free tools below work today.</p>}
   </div>;
 }
 
@@ -213,7 +213,7 @@ export function FairPrice() {
       {verdict && <p className="bold" style={{ color: verdict[1], margin: 0 }}>{verdict[0]}</p>}
       <div><div className="small bold">Ask before you agree:</div><ul className="small" style={{ margin: ".25rem 0 0", paddingLeft: "1.2rem" }}>{g.ask.map((a) => <li key={a}>{a}</li>)}</ul></div>
     </div>
-    <p className="tiny muted" style={{ marginTop: ".75rem" }}>Early estimates from public price research, not a quote. We update them every month from real Dallas–Fort Worth jobs.</p>
+    <p className="tiny muted" style={{ marginTop: ".75rem" }}>Early estimates from public price research, not a quote. We update them every month from real jobs after launch.</p>
     <Link to="/tow-bill" className="btn btn-block" style={{ marginTop: ".5rem" }}>Already paid? Send the bill for a free check</Link>
   </div>;
 }

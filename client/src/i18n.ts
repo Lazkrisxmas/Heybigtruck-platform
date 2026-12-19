@@ -37,7 +37,7 @@ const ES: Record<string, string> = {
   "Active": "Activas", "Job history": "Historial", "No active requests": "No hay solicitudes activas", "No past jobs yet": "Aún no hay trabajos anteriores",
   "⬇️ Download all receipts (CSV)": "⬇️ Descargar todos los recibos (CSV)", "← My requests": "← Mis solicitudes", "Timeline": "Historial del trabajo", "Profile": "Perfil",
   // Payment
-  "Price & payment": "Precio y pago", "Total price": "Precio total", "Includes all fees. Taxes, if any, shown at payment.": "Incluye todas las tarifas. Los impuestos, si hay, se muestran al pagar.",
+  "Price & payment": "Precio y pago", "Total price": "Precio total", "No HeyBigTruck fees. Taxes, if any, shown at payment.": "Sin tarifas de HeyBigTruck. Los impuestos, si hay, se muestran al pagar.",
   "Service (provider's price)": "Servicio (precio del proveedor)", "Ask for a new quote": "Pedir otra cotización",
   "The provider will send a price here. You approve and pay in the app.": "El proveedor enviará un precio aquí. Usted lo aprueba y paga en la app.",
   "How do you want to pay?": "¿Cómo quiere pagar?", "Card": "Tarjeta", "Bank (ACH)": "Banco (ACH)", "Fleet money code": "Código de pago de flota", "Split": "Dividir",

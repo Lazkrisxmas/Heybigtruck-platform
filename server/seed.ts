@@ -157,10 +157,9 @@ export async function seed() {
     // Requests in every status
     const approved = (await c.query("SELECT id, categories, lat, lng FROM providers WHERE status='approved'")).rows;
 
-    // Demo pricing placeholders (Kris sets real numbers in admin): platform markup 8% + $15 flat service fee; financing has no markup.
+    // LP15: HeyBigTruck's only income is a commission taken from the provider payout. 10% is a PLACEHOLDER until Kris sets the real % in Admin > Commission.
     const ownerAdmin = (await c.query("SELECT id FROM users WHERE admin_role='owner' LIMIT 1")).rows[0].id;
-    await c.query("INSERT INTO markup_rules(scope,percent,fee_cents,note,created_by) VALUES ('global',8,1500,'Demo placeholder',$1)", [ownerAdmin]);
-    await c.query("INSERT INTO markup_rules(scope,service,percent,fee_cents,note,created_by) VALUES ('service','financing',0,0,'Demo: no markup on financing',$1)", [ownerAdmin]);
+    await c.query("INSERT INTO markup_rules(scope,percent,fee_cents,note,created_by) VALUES ('global',10,0,'Placeholder: Kris to set the commission %',$1)", [ownerAdmin]);
     // Provider-funded discounts (slow-month promos) and the per-provider tick box for customer-side discounts.
     for (const [k, p] of approved.entries()) {
       if (k % 3 === 0) await c.query("UPDATE providers SET accepts_customer_discounts=true WHERE id=$1", [p.id]);
@@ -211,7 +210,7 @@ export async function seed() {
         if (status === "done") {
           await c.query("UPDATE providers SET jobs_completed=jobs_completed+1 WHERE id=$1", [accepted]);
           const quoteCents = 25000 + Math.round(rnd() * 90) * 2500;
-          const b = computeBreakdown(quoteCents, service === "financing" ? { percent: 0, feeCents: 0, ruleId: null, scope: "service" } : { percent: 8, feeCents: 1500, ruleId: null, scope: "global" }, []);
+          const b = computeBreakdown(quoteCents, { percent: 10, feeCents: 0, ruleId: null, scope: "global" }, []);
           const paidAt = new Date(acceptedAt!.getTime() + 2.5 * 3600e3);
           const qt = await c.query(`INSERT INTO quotes(request_id,provider_id,created_by,quote_cents,markup_percent,markup_cents,fee_cents,discount_cents,total_cents,provider_payout_cents,platform_cents,status,decided_at,created_at)
               VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8,$9,$10,'paid',$11,$11) RETURNING id`,

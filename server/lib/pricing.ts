@@ -2,12 +2,13 @@ import { one, q } from "../db.ts";
 import { getSettings } from "./settings.ts";
 
 /**
- * Pricing rules (CONFIRMED with Kris, 2026-11-29):
- * - Platform markup is a % of the provider's quote BEFORE any discount, plus a flat flat service fee.
- * - Discounts are shown to the customer and paid by the provider: they come off the provider payout.
+ * Pricing rules (decided by Kris, 2026-12-11, LP15): customers pay no fees. HeyBigTruck earns only a
+ * commission: a % of each completed job, taken from the provider's payout.
+ * - Discounts are shown to the customer and paid by the provider.
  * - At most one provider-side and one customer-side discount apply (the best of each). Customer-side
  *   discounts only apply with providers that ticked "accepts customer discounts".
- * customer total = quote + markup + fee - discount;  provider payout = quote - discount;  platform = markup + fee.
+ * customer total = quote - discount;  commission = total x %;  provider payout = total - commission;  platform = commission.
+ * DB columns keep their old names: markup_percent / markup_cents hold the commission; fee_cents is always 0.
  */
 export interface Markup { percent: number; feeCents: number; ruleId: number | null; scope: string }
 export interface AppliedDiscount { id: number; scope: "provider" | "customer"; label: string; cents: number }
@@ -31,13 +32,14 @@ export function computeBreakdown(quoteCents: number, markup: Markup, candidates:
   let room = quoteCents;
   for (const d of applied) { d.cents = Math.min(d.cents, room); room -= d.cents; }
   const discount = applied.reduce((s, d) => s + d.cents, 0);
-  const markupCents = Math.round(quoteCents * markup.percent / 100);
+  const total = quoteCents - discount;
+  const commission = Math.round(total * markup.percent / 100);
   return {
-    quote_cents: quoteCents, markup_percent: markup.percent, markup_cents: markupCents, fee_cents: markup.feeCents,
+    quote_cents: quoteCents, markup_percent: markup.percent, markup_cents: commission, fee_cents: 0,
     discount_cents: discount, discounts: applied.filter((d) => d.cents > 0),
-    total_cents: quoteCents + markupCents + markup.feeCents - discount,
-    provider_payout_cents: quoteCents - discount,
-    platform_cents: markupCents + markup.feeCents,
+    total_cents: total,
+    provider_payout_cents: total - commission,
+    platform_cents: commission,
   };
 }
 
@@ -47,6 +49,13 @@ export async function markupFor(providerId: number, service: string): Promise<Ma
       ((scope='provider' AND provider_id=$1) OR (scope='service' AND service=$2) OR scope='global')
       ORDER BY CASE scope WHEN 'provider' THEN 1 WHEN 'service' THEN 2 ELSE 3 END LIMIT 1`, [providerId, service]);
   return r ? { percent: Number(r.percent), feeCents: r.fee_cents, ruleId: r.id, scope: r.scope } : { percent: 0, feeCents: 0, ruleId: null, scope: "none" };
+}
+
+/** LP15: customers and dispatchers see the price they pay, never the provider's commission or payout. */
+export function customerQuote<T extends Record<string, any> | null | undefined>(qt: T) {
+  if (!qt) return qt;
+  const { markup_percent: _a, markup_cents: _b, fee_cents: _c, provider_payout_cents: _d, platform_cents: _e, ...rest } = qt;
+  return rest;
 }
 
 const LIVE = `d.active AND (d.starts_at IS NULL OR d.starts_at <= now()) AND (d.ends_at IS NULL OR d.ends_at > now())`;

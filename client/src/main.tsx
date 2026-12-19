@@ -79,7 +79,7 @@ function Account() {
     {me?.kind === "customer" && <FleetDetails />}
     {me?.kind === "provider" && <SmsConsent />}
     <div className="stack" style={{ marginTop: "1rem" }}>
-      {me?.kind === "provider" && <><Link className="btn" to="/business">Business profile</Link><Link className="btn" to="/fleet">Trucks & equipment</Link><Link className="btn" to="/plan">Plan & billing</Link><Link className="btn" to="/team">Team</Link><Link className="btn" to="/my-reviews">Reviews</Link></>}
+      {me?.kind === "provider" && <><Link className="btn" to="/business">Business profile</Link><Link className="btn" to="/fleet">Trucks & equipment</Link><Link className="btn" to="/plan">Pricing & payouts</Link><Link className="btn" to="/team">Team</Link><Link className="btn" to="/my-reviews">Reviews</Link></>}
       <Action className="btn" run={async () => { await post("/auth/signout"); location.href = "/signin"; }}>{t("Sign out of this device")}</Action>
       <button className="btn-link" onClick={signOut}>{t("Sign out")}</button>
       <Link className="btn-link small" to="/policy/disputes">{t("Dispute & Refund Policy")}</Link>
@@ -195,7 +195,7 @@ function ProviderApp() {
 }
 
 const ADMIN_NAV: [string, string][] = [["/admin", "Overview"], ["/admin/requests", "Requests"], ["/admin/providers", "Providers"], ["/admin/verification", "Verification"], ["/admin/flags", "Flags"], ["/admin/risk", "Risk"], ["/admin/customers", "Customers"], ["/admin/free-tier", "Free tier"], ["/admin/waitlist", "Waitlist"],
-  ["/admin/reports", "Reports"], ["/admin/disputes", "Disputes"], ["/admin/reviews", "Reviews"], ["/admin/plans", "Plans & pricing"], ["/admin/discounts", "Discounts"], ["/admin/markup", "Markup & fees"], ["/admin/payments", "Payments"], ["/admin/texts", "Texts sent"], ["/admin/staff", "Staff & roles"], ["/admin/audit", "Audit log"], ["/admin/lab", "Attack lab"], ["/admin/settings", "Settings"]];
+  ["/admin/reports", "Reports"], ["/admin/disputes", "Disputes"], ["/admin/reviews", "Reviews"], ["/admin/plans", "Plans & pricing"], ["/admin/discounts", "Discounts"], ["/admin/markup", "Commission"], ["/admin/payments", "Payments"], ["/admin/texts", "Texts sent"], ["/admin/staff", "Staff & roles"], ["/admin/audit", "Audit log"], ["/admin/lab", "Attack lab"], ["/admin/settings", "Settings"]];
 
 function AdminApp() {
   const { me, signOut } = useAuth();

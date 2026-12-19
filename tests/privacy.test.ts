@@ -109,9 +109,9 @@ test("C5: text log older than 90 days and unchecked money codes older than 7 day
   assert.equal((await one("SELECT money_code_secret FROM payments WHERE id=$1", [pay.id])).money_code_secret, null);
 });
 
-test("C6: the policy pages describe the combined build (money codes, urgent texts, 5-day dispute decision)", async () => {
+test("C6 + LP15/LP17: the policy pages match the build (commission, no customer fee, no money codes, no pilot city)", async () => {
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("../client/src/pages/public/PublicPages.tsx", import.meta.url), "utf8");
-  for (const s of ["Fleet money codes", "urgent job alerts", "deleted after 90 days", "5 business days", "Protected Payment"]) assert.ok(src.includes(s), s);
-  assert.ok(!/no refunds/i.test(src));
+  for (const s of ["urgent job alerts", "deleted after 90 days", "5 business days", "Protected Payment", "commission", "Customers pay no"]) assert.ok(src.includes(s), s);
+  for (const re of [/no refunds/i, /money code/i, /Dallas|Fort Worth|\bDFW\b/, /\bpilot\b/i, /service fee/i]) assert.ok(!re.test(src), String(re));
 });

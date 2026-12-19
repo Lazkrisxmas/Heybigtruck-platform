@@ -272,7 +272,7 @@ adminRouter.post("/providers/:id/customer-discounts", requireAdminRole("finance"
   res.json({ ok: true });
 }));
 
-/* ----- V21b Platform markup + flat service fee (finance) ----- */
+/* ----- LP15/LP16 HeyBigTruck commission: % of each completed job, taken from the provider payout (finance). Table keeps its old name. ----- */
 adminRouter.get("/markup", h(async (_req, res) => {
   res.json(await q(`SELECT m.*, p.name AS provider_name, cb.name AS created_by_name FROM markup_rules m LEFT JOIN providers p ON p.id=m.provider_id
       LEFT JOIN users cb ON cb.id=m.created_by ORDER BY m.active DESC, CASE m.scope WHEN 'global' THEN 1 WHEN 'service' THEN 2 ELSE 3 END, m.created_at DESC`));
@@ -281,7 +281,9 @@ adminRouter.get("/markup", h(async (_req, res) => {
 const markupBody = z.object({
   scope: z.enum(["global", "service", "provider"]),
   service: SERVICES_ENUM.optional(), providerId: z.number().int().positive().optional(),
-  percent: z.number().min(0).max(50), feeCents: z.number().int().min(0).max(100000),
+  percent: z.number().min(0).max(50),
+  /** No flat customer fee any more (LP15). Older clients may still send it; it is ignored. */
+  feeCents: z.number().int().min(0).max(100000).optional(),
   note: z.string().trim().max(500).default(""),
 }).superRefine((b, ctx) => {
   if (b.scope === "service" && !b.service) ctx.addIssue({ code: "custom", message: "Pick a service", path: ["service"] });
@@ -296,7 +298,7 @@ adminRouter.post("/markup", requireAdminRole("finance"), h(async (req, res) => {
     await c.query(`UPDATE markup_rules SET active=false WHERE active AND scope=$1 AND
         (($1='global') OR ($1='service' AND service=$2) OR ($1='provider' AND provider_id=$3))`, [b.scope, b.service ?? null, b.providerId ?? null]);
     const r = await c.query(`INSERT INTO markup_rules(scope,service,provider_id,percent,fee_cents,note,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [b.scope, b.scope === "service" ? b.service : null, b.scope === "provider" ? b.providerId : null, b.percent, b.feeCents, b.note, req.user!.id]);
+      [b.scope, b.scope === "service" ? b.service : null, b.scope === "provider" ? b.providerId : null, b.percent, 0, b.note, req.user!.id]);
     return r.rows[0].id;
   });
   await audit(req.user!.id, "markup.set", `markup:${id}`, b);
