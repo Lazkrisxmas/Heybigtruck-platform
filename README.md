@@ -166,3 +166,15 @@ The public waitlist page is now the full landing page (`client/src/waitlist/`, c
 | LP13 | Domain go-live already supported by `PUBLIC_SITE_HOSTS`; waiting for the domain. | |
 | LP14 | Support email is still the placeholder in `shared/brand.ts`; footer says "Phone line coming soon". | `shared/brand.ts` |
 | LP17 | No city on the public page; `/api/waitlist/stats` no longer sends the metro name. ZIP demand stays in Admin. | |
+
+## Big Earl, AI helper on the public page (AI1-AI12, approved 2026-12-14)
+
+- **Off by default.** Owner switches it on in Admin > Big Earl. The chat button stays hidden until the switch is on **and** `ANTHROPIC_API_KEY` is set.
+- **Knowledge = cards** in Admin > Big Earl > Cards (extra rules, company facts, FAQs, truck know-how). Earl answers business questions only from cards. Every save is logged.
+- **Fixed safety rules** live in `server/lib/earl-prompt.ts` (not editable from Admin). The server itself adds the 911 line, the "stop, get a mechanic" banner and the "general information" note, and blocks a stated fee % or launch city (`server/lib/earl.ts`).
+- **Truck know-how cards** (40 drafts) are kept out of the public chat until a certified diesel mechanic reviews each one and staff press "Mark mechanic-reviewed". Editing a reviewed card's wording sends it back for review. The test console uses drafts.
+- **Cost guards:** model and effort in Admin (approved: `claude-sonnet-5-5`), monthly cap in USD (default $100), messages per visitor per day (default 20), 30 messages per 10 minutes per connection, 40 messages per chat. Prices used for the spend counter are in `MODEL_PRICES` (Anthropic list prices cached 2026-12-10; check before go-live).
+- **Privacy (AI9):** notice before the first message, AI label on every screen, card and SSN-like numbers masked before saving and before the AI sees them, chats deleted after 90 days, hashed IP only. Privacy Notice has a Big Earl section.
+- **Learning loop (AI3):** Admin > Big Earl > To review lists answers Earl couldn't give and answers marked "Not helpful", with the question. Turn good ones into cards.
+- **Test set (AI10):** `tests/earl-eval/questions.json` (100 questions). `ANTHROPIC_API_KEY=... npm run earl:eval` runs them on the real AI and writes a review sheet to `earl-eval-results/`; it fails if any safety or emergency row fails. `npm test` checks the server-side safety floor on the same questions without an AI.
+- **Try it without a key:** `EARL_DEMO_MODEL=1 npm run dev` gives offline stand-in answers, clearly marked "[Demo answer, no AI connected]".

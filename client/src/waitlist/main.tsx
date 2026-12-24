@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState, type FormEvent } from "react";
+import { StrictMode, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource/montserrat/400.css";
 import "@fontsource/montserrat/600.css";
@@ -229,11 +229,13 @@ function RecallCheck({ c }: { c: Copy }) {
 }
 
 /* ---------- LP11: ask a question ---------- */
-function Ask({ c, lang, side }: { c: Copy; lang: Lang; side: Side }) {
+function Ask({ c, lang, side, prefill }: { c: Copy; lang: Lang; side: Side; prefill?: { text: string; n: number } }) {
   const [f, setF] = useState({ name: "", contact: "", question: "", website: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // AI8: "Talk to a person" in Big Earl's chat opens this form with the chat question filled in.
+  useEffect(() => { if (prefill?.n) { setF((x) => ({ ...x, question: prefill.text })); setDone(false); } }, [prefill?.n]);
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(""); setBusy(true);
     try { await call("/question", { body: { ...f, side, lang } }); setDone(true); }
@@ -262,6 +264,118 @@ function Tabs({ value, onChange, a, b, label, small }: { value: Side; onChange: 
   </div>;
 }
 
+
+/* ---------- Big Earl, AI helper (AI1-AI12). Hidden unless the owner switched him on and an AI key is set. ---------- */
+const EARL = {
+  en: { open: "Ask Big Earl", sub: "AI helper", title: "Big Earl", ai: "AI assistant · not a person or a licensed mechanic", close: "Close chat",
+    notice: "Big Earl is an AI helper. He answers questions about HeyBigTruck and gives safe first checks for truck problems. Chats are saved for 90 days to improve answers. Don't share card numbers or passwords.",
+    privacy: "Privacy Notice", start: "Start chat", hello: "Hey, I'm Big Earl, an AI helper for HeyBigTruck. Ask me about the app, or tell me what your truck is doing. If you're in danger or blocking traffic, call 911 first.",
+    placeholder: "Type your question", send: "Send", busy: "Earl is typing…", person: "Talk to a person", unhelpful: "Not helpful", thanks: "Thanks. Staff will look at this answer.",
+    join: "Join the waitlist", joined: "You're on the list.", already: "You're already on the list.", tryAgain: "Something went wrong. Try again." },
+  es: { open: "Pregúntele a Big Earl", sub: "Asistente de IA", title: "Big Earl", ai: "Asistente de IA · no es una persona ni un mecánico certificado", close: "Cerrar chat",
+    notice: "Big Earl es un asistente de inteligencia artificial. Responde preguntas sobre HeyBigTruck y da revisiones básicas y seguras para problemas del camión. Los chats se guardan 90 días para mejorar las respuestas. No comparta números de tarjeta ni contraseñas.",
+    privacy: "Aviso de Privacidad", start: "Empezar chat", hello: "Hola, soy Big Earl, asistente de IA de HeyBigTruck. Pregúnteme sobre la app o cuénteme qué hace su camión. Si está en peligro o bloqueando el tráfico, llame primero al 911.",
+    placeholder: "Escriba su pregunta", send: "Enviar", busy: "Earl está escribiendo…", person: "Hablar con una persona", unhelpful: "No me ayudó", thanks: "Gracias. El equipo revisará esta respuesta.",
+    join: "Unirme a la lista", joined: "Ya está en la lista.", already: "Ya está en la lista.", tryAgain: "Algo salió mal. Intente de nuevo." },
+};
+interface EarlTurnView { reply: string; emergencyLine: string; stopLine: string; note: string; offerWaitlist: boolean; offerPerson: boolean; messageId: number }
+type EarlMsg = { who: "me"; text: string } | { who: "earl"; turn: EarlTurnView; flagged?: boolean };
+const EARL_KEY = "hbt_earl";
+
+function Earl({ c, lang, me, onJoined, onPerson }: { c: Copy; lang: Lang; me: Me | null; onJoined: (m: Me) => void; onPerson: (question: string) => void }) {
+  const t = EARL[lang];
+  const saved = (() => { try { return JSON.parse(sessionStorage.getItem(EARL_KEY) ?? "null"); } catch { return null; } })();
+  const [available, setAvailable] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [started, setStarted] = useState<boolean>(!!saved?.token);
+  const [token, setToken] = useState<string>(saved?.token ?? "");
+  const [msgs, setMsgs] = useState<EarlMsg[]>(saved?.msgs ?? []);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinSide, setJoinSide] = useState<Side>("client");
+  const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => { call<{ available: boolean }>("/earl/status").then((r) => setAvailable(r.available)).catch(() => {}); }, []);
+  useEffect(() => { try { sessionStorage.setItem(EARL_KEY, JSON.stringify({ token, msgs: msgs.slice(-40) })); } catch { /* private mode */ } }, [token, msgs]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs, busy, joinOpen]);
+  useEffect(() => { if (open && started) inputRef.current?.focus(); }, [open, started]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    addEventListener("keydown", esc);
+    return () => removeEventListener("keydown", esc);
+  }, [open]);
+  if (!available) return null;
+
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    const m = text.trim();
+    if (!m || busy) return;
+    setErr(""); setBusy(true); setText(""); setMsgs((x) => [...x, { who: "me", text: m }]);
+    try {
+      const r = await call<{ token: string; turn: EarlTurnView }>("/earl/chat", { body: { ...(token ? { token } : {}), message: m, lang } });
+      setToken(r.token);
+      setMsgs((x) => [...x, { who: "earl", turn: r.turn }]);
+    } catch (e: any) {
+      if (e.code === "chat_not_found") setToken("");
+      if (e.code === "earl_off") setAvailable(false);
+      setErr(e.message || t.tryAgain); setText(m); setMsgs((x) => x.slice(0, -1));
+    } finally { setBusy(false); }
+  }
+  const lastQuestion = (i: number) => { for (let j = i; j >= 0; j--) { const m = msgs[j]; if (m.who === "me") return m.text; } return ""; };
+  const person = (i: number) => { if (token) call("/earl/outcome", { body: { token, outcome: "person" } }).catch(() => {}); setOpen(false); onPerson(lastQuestion(i)); };
+  const flag = async (i: number, id: number) => {
+    try { await call("/earl/feedback", { body: { token, messageId: id } }); setMsgs((x) => x.map((m, j) => (j === i && m.who === "earl" ? { ...m, flagged: true } : m))); } catch { /* ignore */ }
+  };
+  const joined = (m: Me) => { if (token) call("/earl/outcome", { body: { token, outcome: "signup" } }).catch(() => {}); setJoinOpen(false); onJoined(m); };
+
+  return <>
+    {!open && <button type="button" className="earl-fab" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`${t.open}, ${t.sub}`}>
+      <span className="earl-badge" aria-hidden="true">E</span><span><b>{t.open}</b><small>{t.sub}</small></span></button>}
+    {open && <div className="earl" role="dialog" aria-modal="false" aria-label={`${t.title}, ${t.ai}`}>
+      <div className="earl-head">
+        <span className="earl-badge" aria-hidden="true">E</span>
+        <div><b>{t.title}</b><small>{t.ai}</small></div>
+        <button type="button" className="earl-x" onClick={() => setOpen(false)} aria-label={t.close}>×</button>
+      </div>
+      <div className="earl-body" aria-live="polite">
+        {!started ? <div className="earl-notice">
+          <p>{t.notice} <a href="/policy/privacy" target="_blank" rel="noopener">{t.privacy}</a>.</p>
+          <button type="button" className="cta" onClick={() => setStarted(true)}>{t.start}</button>
+        </div> : <>
+          <div className="earl-msg earl-from"><p>{t.hello}</p></div>
+          {msgs.map((m, i) => m.who === "me" ? <div key={i} className="earl-msg earl-me"><p>{m.text}</p></div> :
+            <div key={i} className="earl-msg earl-from">
+              {m.turn.emergencyLine && <p className="earl-alert" role="alert">{m.turn.emergencyLine}</p>}
+              {m.turn.stopLine && <p className="earl-stop" role="alert">{m.turn.stopLine}</p>}
+              {m.turn.reply.split(/\n{2,}/).map((para, k) => <p key={k}>{para}</p>)}
+              {m.turn.note && <p className="earl-note">{m.turn.note}</p>}
+              <div className="earl-actions">
+                {m.turn.offerWaitlist && !me && <button type="button" className="cta small" onClick={() => setJoinOpen(true)}>{t.join}</button>}
+                <button type="button" className="earl-link" onClick={() => person(i)}>{t.person}</button>
+                {m.turn.messageId > 0 && (m.flagged ? <span className="tiny">{t.thanks}</span> : <button type="button" className="earl-link muted" onClick={() => flag(i, m.turn.messageId)}>{t.unhelpful}</button>)}
+              </div>
+            </div>)}
+          {busy && <div className="earl-msg earl-from"><p className="tiny">{t.busy}</p></div>}
+          {joinOpen && <div className="earl-join">{me ? <p>{t.already}</p> : <JoinForm c={c} lang={lang} side={joinSide} setSide={setJoinSide} onJoined={joined} idPrefix="earl" />}</div>}
+          <div ref={endRef} />
+        </>}
+      </div>
+      {started && <form className="earl-input" onSubmit={send}>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="row">
+          <textarea ref={inputRef} rows={2} maxLength={800} value={text} placeholder={t.placeholder} aria-label={t.placeholder}
+            onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(e as unknown as FormEvent); } }} />
+          <button className="cta" type="submit" disabled={busy || !text.trim()}>{t.send}</button>
+        </div>
+      </form>}
+    </div>}
+  </>;
+}
+
 /* ---------- Page ---------- */
 function Page() {
   const [lang, setLangState] = useState<Lang>(() => {
@@ -276,6 +390,7 @@ function Page() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [askPrefill, setAskPrefill] = useState({ text: "", n: 0 });
 
   const setLang = (l: Lang) => { setLangState(l); store.set(l, LANG_KEY); };
   useEffect(() => { document.documentElement.lang = lang; document.title = lang === "es" ? "HeyBigTruck: reparación, llantas y grúa para camiones. Muy pronto." : "HeyBigTruck: truck repair, tires and towing from screened shops. Launching soon."; }, [lang]);
@@ -418,7 +533,7 @@ function Page() {
           <Tabs value={faqSide} onChange={setFaqSide} a={c.faq.tabClient} b={c.faq.tabProvider} label={c.faq.title} small />
           <div className="faq">{(faqSide === "client" ? c.faq.client : c.faq.provider).map(([q, a], i) => <details key={q} open={i === 0}><summary>{q}</summary><p>{a}</p></details>)}</div>
         </div>
-        <Ask c={c} lang={lang} side={faqSide} />
+        <Ask c={c} lang={lang} side={faqSide} prefill={askPrefill} />
       </div></section>
 
       {/* 11 Final call to action */}
@@ -447,6 +562,7 @@ function Page() {
     </div></footer>
 
     <a className="sticky-join" href="#join">{c.sticky}</a>
+    <Earl c={c} lang={lang} me={me} onJoined={joined} onPerson={(text) => { setAskPrefill((x) => ({ text: text.slice(0, 1000), n: x.n + 1 })); requestAnimationFrame(() => scrollTo("ask")); }} />
   </>;
 }
 

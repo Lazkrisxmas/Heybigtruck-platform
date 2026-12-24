@@ -17,6 +17,7 @@ import { connectionCount } from "./lib/realtime.ts";
 import { getSettings } from "./lib/settings.ts";
 import { demoGate, publicSite } from "./lib/gate.ts";
 import { waitlistAdmin, waitlistPublic } from "./routes/waitlist.ts";
+import { earlAdmin, earlPublic } from "./routes/earl.ts";
 
 export function createApp(opts: { apiLimit?: number; demoPassword?: string; publicHosts?: string } = {}) {
   const app = express();
@@ -72,7 +73,9 @@ export function createApp(opts: { apiLimit?: number; demoPassword?: string; publ
   app.use("/api/auth", authRouter);
   app.use("/api/public", publicRouter);
   app.use("/api/customer", freeRouter);
+  app.use("/api/waitlist/earl", earlPublic); // Big Earl AI chat (AI1-AI12)
   app.use("/api/waitlist", waitlistPublic);
+  app.use("/api/admin/earl", earlAdmin);
   app.use("/api/admin/waitlist", waitlistAdmin);
   app.use("/api/customer", customerRouter);
   app.use("/api/provider", providerRouter);

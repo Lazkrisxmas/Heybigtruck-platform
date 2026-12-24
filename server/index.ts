@@ -11,6 +11,7 @@ import { startVerificationSweeper } from "./lib/verify.ts";
 import { errorHandler } from "./lib/http.ts";
 import { one } from "./db.ts";
 import { allowPublicAssets, POLICY_PAGES } from "./lib/gate.ts";
+import { demoModel, seedEarlCards, setEarlModel } from "./lib/earl.ts";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -23,6 +24,13 @@ async function main() {
   if (config.appEnv === "demo") {
     const any = await one("SELECT 1 FROM users LIMIT 1");
     if (!any) { const { seed } = await import("./seed.ts"); await seed(); console.log("Loaded demo data"); }
+  }
+  await seedEarlCards(); // Big Earl's starter cards; adds new seed cards only, never overwrites Kris's edits
+  if (process.env.EARL_DEMO_MODEL === "1") {
+    // Offline stand-in so the chat can be tried without an AI key. Never in the live app.
+    if (config.appEnv === "live") throw new Error("EARL_DEMO_MODEL is not allowed when APP_ENV=live. Refusing to start.");
+    setEarlModel(demoModel);
+    console.log("Big Earl: offline demo answers (no AI connected)");
   }
   const app = createApp();
   if (config.isProd) {

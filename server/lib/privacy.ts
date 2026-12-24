@@ -18,9 +18,11 @@ export async function purgeOldData() {
   // C5: a fleet money code that staff never checked is wiped after 7 days; verify/reject already wipe it.
   const e = await q<{ n: number }>(`WITH x AS (UPDATE payments SET money_code_secret=NULL WHERE money_code_secret IS NOT NULL AND created_at < now() - interval '7 days' RETURNING 1)
       SELECT count(*)::int n FROM x`);
+  // AI9: Big Earl chats (and their messages) are deleted after RETENTION_DAYS, as the chat notice says.
+  const f = await q<{ n: number }>(`WITH x AS (DELETE FROM earl_chats WHERE created_at < now() - make_interval(days => $1) RETURNING 1) SELECT count(*)::int n FROM x`, [RETENTION_DAYS]);
   // Pay-link names/numbers typed for a dispatcher are cleared once the link is 30 days old (the payment keeps the payer's name).
   await q("UPDATE pay_links SET sent_to='' WHERE sent_to<>'' AND created_at < now() - interval '30 days'");
-  return { deviceGps: a[0]?.n ?? 0, tracking: b[0]?.n ?? 0, signals: c[0]?.n ?? 0, smsLog: d[0]?.n ?? 0, moneyCodes: e[0]?.n ?? 0 };
+  return { deviceGps: a[0]?.n ?? 0, tracking: b[0]?.n ?? 0, signals: c[0]?.n ?? 0, smsLog: d[0]?.n ?? 0, moneyCodes: e[0]?.n ?? 0, earlChats: f[0]?.n ?? 0 };
 }
 
 export function startPurger() {
