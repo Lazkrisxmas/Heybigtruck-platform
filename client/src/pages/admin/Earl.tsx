@@ -14,7 +14,12 @@ const KINDS: [string, string, string][] = [
   ["fact", "Company facts", "What HeyBigTruck is and does. Earl answers business questions only from facts and FAQs."],
   ["faq", "FAQs", "Copied from the approved landing page FAQs."],
   ["symptom", "Truck know-how", "Symptom, safe first checks, when to stop. Drafts stay out of the public chat until a certified diesel mechanic reviews them."],
+  ["reference", "Rules & references", "Federal rules and free reference material in our own words (tread depth, brake linings, triangles, air brake checks). Each cites its source and section. Reviewed before public use."],
+  ["manual", "Manual links", "\"See your manual\" cards by truck make, engine and part maker. They point to the maker's own site; no copied text."],
 ];
+const TRUCK = ["symptom", "reference", "manual"];
+const isTruck = (k: string) => TRUCK.includes(k);
+const TIER: Record<string, string> = { A: "A · free to quote (US government)", B: "B · link + own words (copyrighted)", C: "C · do not use" };
 const ROUTE: Record<string, string> = { model: "Answered by AI", guarded: "Blocked a fee % or city", over_budget: "Monthly cap reached", offline: "No AI key",
   error: "AI error", refusal: "AI declined", no_answer: "No usable answer", limit: "Visitor daily limit" };
 
@@ -45,11 +50,15 @@ function Settings({ o, reload }: { o: any; reload: () => void }) {
   </div>;
 }
 
-function CardEditor({ card, onDone }: { card: any; onDone: () => void }) {
-  const [f, setF] = useState({ kind: card.kind ?? "fact", title: card.title ?? "", body: card.body ?? "", lang: card.lang ?? "en", active: card.active ?? true });
+const cardPayload = (c: any) => ({ kind: c.kind, title: c.title, body: c.body, lang: c.lang, active: c.active, source_id: c.source_id ?? null, source_ref: c.source_ref ?? "", tags: c.tags ?? [] });
+
+function CardEditor({ card, sources, onDone }: { card: any; sources: any[]; onDone: () => void }) {
+  const [f, setF] = useState({ kind: card.kind ?? "fact", title: card.title ?? "", body: card.body ?? "", lang: card.lang ?? "en", active: card.active ?? true,
+    source_id: card.source_id ?? null, source_ref: card.source_ref ?? "", tags: (card.tags ?? []).join(", ") });
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    try { card.id ? await put(`/admin/earl/cards/${card.id}`, f) : await post("/admin/earl/cards", f); toast("Saved. Live on the next chat."); onDone(); }
+    const body = { ...f, source_id: isTruck(f.kind) ? f.source_id : null, tags: f.tags.split(",").map((t: string) => t.trim()).filter(Boolean) };
+    try { card.id ? await put(`/admin/earl/cards/${card.id}`, body) : await post("/admin/earl/cards", body); toast("Saved. Live on the next chat."); onDone(); }
     catch (err: any) { toast(err.message); }
   };
   return <form className="card stack" onSubmit={submit} style={{ gap: ".5rem" }}>
@@ -62,18 +71,34 @@ function CardEditor({ card, onDone }: { card: any; onDone: () => void }) {
     </div>
     <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Title</span><input value={f.title} maxLength={160} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
     <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">What Earl should know</span><textarea rows={6} maxLength={3000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></label>
-    {card.id && f.kind === "symptom" && card.reviewed_by && <p className="tiny muted">Changing the wording sends this card back for mechanic review.</p>}
+    {isTruck(f.kind) && <>
+      <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Trigger words</span>
+        <input value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} placeholder="e.g. cascadia, def, derate, spn 3364, frenos" />
+        <span className="tiny muted">Comma-separated. Earl reads this card only when a question contains one of these: makes, models, engines, systems, symptoms, fault codes, Spanish words too.</span></label>
+      <div className="row wrap" style={{ gap: ".8rem" }}>
+        <label className="stack" style={{ gap: ".2rem", flex: 2, minWidth: 240 }}><span className="small bold">Source</span>
+          <select value={f.source_id ?? ""} onChange={(e) => setF({ ...f, source_id: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">Pick a source…</option>
+            {sources.filter((s) => s.tier !== "C" && s.active).map((s) => <option key={s.id} value={s.id}>[{s.tier}] {s.title}</option>)}</select></label>
+        <label className="stack" style={{ gap: ".2rem", flex: 1, minWidth: 160 }}><span className="small bold">Section or page</span>
+          <input value={f.source_ref} maxLength={200} onChange={(e) => setF({ ...f, source_ref: e.target.value })} placeholder="e.g. 49 CFR 393.75(b)" /></label>
+      </div>
+      <p className="tiny muted">Tier B sources are copyrighted: write the card in your own words and never paste text from them.</p>
+    </>}
+    {card.id && isTruck(f.kind) && card.reviewed_by && <p className="tiny muted">Changing the wording or source sends this card back for review.</p>}
     <div className="row" style={{ gap: ".5rem" }}><button className="btn-primary" type="submit">Save card</button><button type="button" onClick={onDone}>Cancel</button></div>
   </form>;
 }
 
 function Cards({ reloadOverview }: { reloadOverview: () => void }) {
   const cards = useApi<any[]>("/admin/earl/cards");
+  const sources = useApi<any[]>("/admin/earl/sources");
   const [kind, setKind] = useState("symptom");
   const [editing, setEditing] = useState<any | null>(null);
   const done = () => { setEditing(null); cards.reload(); reloadOverview(); };
   const review = async (c: any) => {
-    const reviewer = c.reviewed_by ? "" : window.prompt("Name of the certified diesel mechanic who reviewed this card:")?.trim();
+    const who = c.kind === "symptom" ? "Name of the certified diesel mechanic who reviewed this card:" : "Name of the person who checked this card against its source:";
+    const reviewer = c.reviewed_by ? "" : window.prompt(who)?.trim();
     if (reviewer === undefined || (!c.reviewed_by && !reviewer)) return;
     try { await post(`/admin/earl/cards/${c.id}/review`, { reviewer }); done(); } catch (e: any) { toast(e.message); }
   };
@@ -83,18 +108,62 @@ function Cards({ reloadOverview }: { reloadOverview: () => void }) {
     <div className="row wrap" style={{ gap: ".4rem", margin: ".6rem 0" }}>{KINDS.map(([k, l]) => <button key={k} className={kind === k ? "btn-primary" : ""} onClick={() => setKind(k)}>
       {l} ({(cards.data ?? []).filter((c) => c.kind === k).length})</button>)}</div>
     <p className="small muted">{KINDS.find((k) => k[0] === kind)![2]}</p>
-    {editing && <CardEditor card={editing} onDone={done} />}
+    {editing && <CardEditor card={editing} sources={sources.data ?? []} onDone={done} />}
     {cards.error ? <ErrorBox error={cards.error} /> : !cards.data ? <Loading rows={2} /> : !list.length ? <Empty title="No cards of this type yet" /> :
       <div className="list">{list.map((c) => <div key={c.id} className="card tight stack" style={{ gap: ".3rem", opacity: c.active ? 1 : .6 }}>
         <div className="row between wrap"><b>{c.title}</b><span className="tiny muted">{c.lang.toUpperCase()} · {c.active ? "On" : "Off"} · edited {ago(c.updated_at)}{c.updated_by_name ? ` by ${c.updated_by_name}` : ""}</span></div>
         <div className="small" style={{ whiteSpace: "pre-wrap" }}>{c.body}</div>
-        {c.kind === "symptom" && <div className="tiny">{c.reviewed_by ? <span style={{ color: "var(--good)" }}>Mechanic-reviewed by {c.reviewed_by}</span> : <span style={{ color: "var(--bad)" }}>Draft: not shown to the public until a mechanic reviews it</span>}</div>}
+        {isTruck(c.kind) && <div className="tiny muted">Source: {c.source_title ? `[${c.source_tier}] ${c.source_title}${c.source_ref ? `, ${c.source_ref}` : ""}` : <span style={{ color: "var(--bad)" }}>none</span>}
+          {c.tags?.length ? <> · Trigger words: {c.tags.join(", ")}</> : null}</div>}
+        {isTruck(c.kind) && <div className="tiny">{c.reviewed_by ? <span style={{ color: "var(--good)" }}>Reviewed by {c.reviewed_by}</span> : <span style={{ color: "var(--bad)" }}>Draft: not shown to the public until it is reviewed</span>}</div>}
         <div className="row wrap" style={{ gap: ".5rem" }}>
           <button onClick={() => setEditing(c)}>Edit</button>
-          <Action run={async () => { await put(`/admin/earl/cards/${c.id}`, { kind: c.kind, title: c.title, body: c.body, lang: c.lang, active: !c.active }); done(); }}>{c.active ? "Switch off" : "Switch on"}</Action>
-          {c.kind === "symptom" && <button onClick={() => review(c)}>{c.reviewed_by ? "Remove review" : "Mark mechanic-reviewed"}</button>}
+          <Action run={async () => { await put(`/admin/earl/cards/${c.id}`, { ...cardPayload(c), active: !c.active }); done(); }}>{c.active ? "Switch off" : "Switch on"}</Action>
+          {isTruck(c.kind) && <button onClick={() => review(c)}>{c.reviewed_by ? "Remove review" : c.kind === "symptom" ? "Mark mechanic-reviewed" : "Mark reviewed"}</button>}
         </div>
       </div>)}</div>}
+  </>;
+}
+
+function SourceEditor({ src, onDone }: { src: any; onDone: () => void }) {
+  const [f, setF] = useState({ tier: src.tier ?? "B", title: src.title ?? "", publisher: src.publisher ?? "", url: src.url ?? "", topics: src.topics ?? "", note: src.note ?? "",
+    link_status: src.link_status ?? "found", active: src.active ?? true });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    try { src.id ? await put(`/admin/earl/sources/${src.id}`, f) : await post("/admin/earl/sources", f); toast("Saved"); onDone(); } catch (err: any) { toast(err.message); }
+  };
+  const field = (k: keyof typeof f, label: string, ph = "") => <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">{label}</span>
+    <input value={f[k] as string} placeholder={ph} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>;
+  return <form className="card stack" onSubmit={submit} style={{ gap: ".5rem" }}>
+    <div className="row wrap" style={{ gap: ".8rem" }}>
+      <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Tier</span>
+        <select value={f.tier} onChange={(e) => setF({ ...f, tier: e.target.value })}>{Object.entries(TIER).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label className="stack" style={{ gap: ".2rem" }}><span className="small bold">Link</span>
+        <select value={f.link_status} onChange={(e) => setF({ ...f, link_status: e.target.value })}><option value="checked">Opened and checked</option><option value="found">Found, not opened yet</option><option value="broken">Broken</option></select></label>
+      <label className="check" style={{ alignSelf: "end" }}><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> On</label>
+    </div>
+    {field("title", "Title")}{field("publisher", "Publisher")}{field("url", "Web address", "https://…")}{field("topics", "Topics it covers")}{field("note", "Note (license, limits)")}
+    <div className="row" style={{ gap: ".5rem" }}><button className="btn-primary" type="submit">Save source</button><button type="button" onClick={onDone}>Cancel</button></div>
+  </form>;
+}
+
+function Sources() {
+  const s = useApi<any[]>("/admin/earl/sources");
+  const [editing, setEditing] = useState<any | null>(null);
+  return <>
+    <div className="row between wrap"><h2 style={{ margin: 0 }}>Sources</h2><button className="btn-primary" onClick={() => setEditing({})}>Add a source</button></div>
+    <p className="small muted">Where Earl's truck cards come from. Tier A is US government material anyone may quote. Tier B is free to read but copyrighted: cards link to it and use our own words. Tier C is listed so nobody uses it.</p>
+    {editing && <SourceEditor src={editing} onDone={() => { setEditing(null); s.reload(); }} />}
+    {s.error ? <ErrorBox error={s.error} /> : !s.data ? <Loading rows={2} /> : ["A", "B", "C"].map((tier) => <div key={tier} className="stack" style={{ gap: ".4rem" }}>
+      <h3 style={{ margin: ".6rem 0 0" }}>{TIER[tier]} ({s.data!.filter((x) => x.tier === tier).length})</h3>
+      <div className="list">{s.data!.filter((x) => x.tier === tier).map((x) => <div key={x.id} className="card tight stack" style={{ gap: ".2rem", opacity: x.active ? 1 : .6 }}>
+        <div className="row between wrap"><b>{x.title}</b><span className="tiny muted">{x.cards} cards · {x.link_status === "checked" ? `link checked ${x.checked_on?.slice(0, 10) ?? ""}` : x.link_status === "broken" ? "link broken" : "link found, not opened"}</span></div>
+        {x.url && <a className="small" href={x.url} target="_blank" rel="noopener noreferrer" style={{ wordBreak: "break-all" }}>{x.url}</a>}
+        <div className="tiny muted">{[x.publisher, x.topics].filter(Boolean).join(" · ")}</div>
+        {x.note && <div className="tiny">{x.note}</div>}
+        <div><button onClick={() => setEditing(x)}>Edit</button></div>
+      </div>)}</div>
+    </div>)}
   </>;
 }
 
@@ -129,7 +198,7 @@ function TestConsole({ apiKey }: { apiKey: boolean }) {
   };
   return <div className="card stack" style={{ maxWidth: 760 }}>
     <h3 style={{ margin: 0 }}>Test console</h3>
-    <p className="tiny muted">Talk to Earl as a visitor would. Works while the public chat is off, and also uses draft truck cards. Each answer counts toward this month's spend.</p>
+    <p className="tiny muted">Talk to Earl as a visitor would. Works while the public chat is off, and also uses draft truck cards. Each AI answer counts toward this month's spend; demo mode (no AI key, EARL_DEMO_MODEL=1) costs $0 and shows which cards the trigger words pick.</p>
     {!apiKey && <p className="small" style={{ color: "var(--bad)" }}>No AI key on the server yet, so the console can't answer.</p>}
     {log.map((x, i) => <div key={i} className="stack" style={{ gap: ".2rem", borderTop: "1px solid var(--line)", paddingTop: ".5rem" }}>
       <div className="small"><b>You:</b> {x.q}</div>
@@ -137,6 +206,8 @@ function TestConsole({ apiKey }: { apiKey: boolean }) {
       {x.t.stopLine && <div className="small" style={{ color: "var(--bad)" }}>{x.t.stopLine}</div>}
       <div className="small" style={{ whiteSpace: "pre-wrap" }}><b>Earl:</b> {x.t.reply}</div>
       {x.t.note && <div className="tiny muted">{x.t.note}</div>}
+      {x.t.sources?.length > 0 && <div className="tiny"><b>Sources:</b>{x.t.sources.map((s: any) => <div key={s.n}>[{s.n}] {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}{s.ref ? `, ${s.ref}` : ""}</div>)}</div>}
+      {x.t.matched && <div className="tiny muted">Trigger words matched: {x.t.matched.length ? x.t.matched.map((m: any) => `${m.title} (${m.hits.join(", ") || "title words"})`).join(" · ") : "no truck cards"}</div>}
       <div className="tiny muted">{ROUTE[x.t.route] ?? x.t.route}{x.t.offerWaitlist ? " · offers waitlist" : ""}{x.t.offerPerson ? " · offers a person" : ""}</div>
     </div>)}
     <form className="row wrap" onSubmit={send} style={{ gap: ".5rem" }}>
@@ -151,7 +222,7 @@ function TestConsole({ apiKey }: { apiKey: boolean }) {
 export function Earl() {
   const { me } = useAuth();
   const o = useApi<any>("/admin/earl/overview");
-  const [tab, setTab] = useState<"cards" | "review" | "test">("cards");
+  const [tab, setTab] = useState<"cards" | "sources" | "review" | "test">("cards");
   if (o.error) return <ErrorBox error={o.error} />;
   if (!o.data) return <Loading rows={3} />;
   const d = o.data;
@@ -168,10 +239,12 @@ export function Earl() {
     {me?.admin_role === "owner" && <Settings key={JSON.stringify(d.settings)} o={d} reload={o.reload} />}
     <div className="row wrap" style={{ gap: ".4rem" }}>
       <button className={tab === "cards" ? "btn-primary" : ""} onClick={() => setTab("cards")}>Cards</button>
+      <button className={tab === "sources" ? "btn-primary" : ""} onClick={() => setTab("sources")}>Sources</button>
       <button className={tab === "review" ? "btn-primary" : ""} onClick={() => setTab("review")}>To review {d.toReview ? <span className="badge">{d.toReview}</span> : null}</button>
       <button className={tab === "test" ? "btn-primary" : ""} onClick={() => setTab("test")}>Test console</button>
     </div>
     {tab === "cards" && <Cards reloadOverview={o.reload} />}
+    {tab === "sources" && <Sources />}
     {tab === "review" && <Review onMakeCard={() => setTab("cards")} />}
     {tab === "test" && <TestConsole apiKey={d.apiKey} />}
   </div>;

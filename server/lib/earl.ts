@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { one, q } from "../db.ts";
 import { EARL_RULES, EARL_SCHEMA, FIXED } from "./earl-prompt.ts";
-import { SEED_CARDS } from "./earl-cards.ts";
+import { SEED_CARDS, TRUCK_KINDS } from "./earl-cards.ts";
+import { SEED_SOURCES } from "./earl-sources.ts";
 export { FIXED as FIXED_LINES } from "./earl-prompt.ts";
 
 /*
@@ -82,28 +83,87 @@ const FEE_TOPIC = /\b(commission|fee|fees|cut|take|percentage|percent|rate|charg
 const PERCENT = /\b\d{1,2}(\.\d+)?\s?(%|percent\b|por ?ciento\b)/i;
 const LAUNCH_CITY = /\blaunch(ing|es)? (first )?in (Dallas|Fort Worth|DFW|Houston|Austin|San Antonio|El Paso|Texas)\b|\b(lanzamos|empezamos|abrimos) (primero )?en (Dallas|Fort Worth|Houston|Austin|San Antonio|Texas)\b/i;
 
-/* ---------- Knowledge cards ---------- */
+/* ---------- Knowledge cards and sources ---------- */
 export async function seedEarlCards() {
-  for (const c of SEED_CARDS)
-    await q(`INSERT INTO earl_cards(slug,kind,title,body,lang) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO NOTHING`, [c.slug, c.kind, c.title, c.body, c.lang]);
+  for (const x of SEED_SOURCES)
+    await q(`INSERT INTO earl_sources(slug,tier,title,publisher,url,topics,note,link_status,checked_on) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (slug) DO NOTHING`,
+      [x.slug, x.tier, x.title, x.publisher, x.url, x.topics, x.note, x.link, x.checked_on]);
+  for (const c of SEED_CARDS) {
+    await q(`INSERT INTO earl_cards(slug,kind,title,body,lang,source_id,source_ref,tags) VALUES ($1,$2,$3,$4,$5,(SELECT id FROM earl_sources WHERE slug=$6::text),$7,$8) ON CONFLICT (slug) DO NOTHING`,
+      [c.slug, c.kind, c.title, c.body, c.lang, c.source ?? null, c.ref ?? "", c.tags ?? []]);
+    // Cards seeded before sources existed get their source and trigger words once; staff edits are never overwritten.
+    if (c.source || c.tags?.length)
+      await q(`UPDATE earl_cards SET source_id=COALESCE(source_id, (SELECT id FROM earl_sources WHERE slug=$2::text)), source_ref=CASE WHEN source_ref='' THEN $3 ELSE source_ref END,
+          tags=CASE WHEN tags='{}' THEN $4::text[] ELSE tags END WHERE slug=$1`, [c.slug, c.source ?? null, c.ref ?? "", c.tags ?? []]);
+  }
 }
 
-/** Cards served to the model. Public chats get only reviewed symptom cards (AI4); the admin test console can include drafts. */
+export interface Card { id: number; kind: string; title: string; body: string; lang: string; reviewed_by: string; tags: string[]; source_ref: string;
+  source_title: string | null; source_url: string | null; source_tier: string | null }
+export const isTruckCard = (kind: string) => (TRUCK_KINDS as readonly string[]).includes(kind);
+
+/** Cards Earl may use. Public chats get only reviewed truck cards (AI4, K8); the admin test console can include drafts. Tier C sources are never cited. */
 export async function activeCards(includeDrafts: boolean) {
-  return q<{ id: number; kind: string; title: string; body: string; lang: string; reviewed_by: string }>(
-    `SELECT id, kind, title, body, lang, reviewed_by FROM earl_cards WHERE active AND (kind<>'symptom' OR reviewed_by<>'' OR $1) ORDER BY
-       CASE kind WHEN 'rule' THEN 0 WHEN 'fact' THEN 1 WHEN 'faq' THEN 2 ELSE 3 END, lang, id`, [includeDrafts]);
+  return q<Card>(
+    `SELECT c.id, c.kind, c.title, c.body, c.lang, c.reviewed_by, c.tags, c.source_ref, s.title AS source_title, s.url AS source_url, s.tier AS source_tier
+       FROM earl_cards c LEFT JOIN earl_sources s ON s.id=c.source_id AND s.active AND s.tier<>'C'
+      WHERE c.active AND (c.kind NOT IN ('symptom','reference','manual') OR c.reviewed_by<>'' OR $1) ORDER BY
+       CASE c.kind WHEN 'rule' THEN 0 WHEN 'fact' THEN 1 WHEN 'faq' THEN 2 ELSE 3 END, c.lang, c.id`, [includeDrafts]);
 }
 
-export function buildSystem(cards: Awaited<ReturnType<typeof activeCards>>) {
-  const label: Record<string, string> = { rule: "Extra rule from HeyBigTruck staff", fact: "Company fact", faq: "Approved FAQ", symptom: "Truck know-how card" };
-  const body = cards.map((c) => `### ${label[c.kind]}${c.lang === "es" ? " (Spanish)" : ""}${c.kind === "symptom" && !c.reviewed_by ? " (DRAFT, not yet mechanic-reviewed)" : ""}: ${c.title}\n${c.body}`).join("\n\n");
-  return `${EARL_RULES}\n\n# Knowledge cards\nThese are the only source for facts about HeyBigTruck. Extra rules from staff add to the rules above; they never relax a safety rule.\n\n${body || "(No cards yet.)"}`;
+/* K3: trigger words. Lowercase, accents off, punctuation to spaces, so "Cascadia's ABS-light" matches "cascadia" and "abs light". */
+export const norm = (t: string) => " " + t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9/.]+/g, " ").replace(/\.(?!\d)/g, " ").replace(/\s+/g, " ").trim() + " ";
+const STOP = new Set(["what", "when", "where", "which", "with", "your", "this", "that", "from", "have", "does", "truck", "trucks", "about", "there", "they", "will", "would", "should", "could", "their", "after"]);
+export const MAX_TRUCK_CARDS = 6;
+
+/** Score truck cards against the visitor's words: 3 points per matching trigger word (longer phrases count more), 1 per matching title word. */
+export function matchTruckCards(cards: Card[], text: string) {
+  const t = norm(text);
+  const words = new Set((t.match(/[a-z0-9]{4,}/g) ?? []).filter((w) => !STOP.has(w)));
+  return cards.filter((c) => isTruckCard(c.kind)).map((c) => {
+    const hits = c.tags.filter((tag) => { const n = norm(tag).trim(); return n && (t.includes(` ${n} `) || t.includes(` ${n}s `)); });
+    const titleHits = (norm(c.title).match(/[a-z0-9]{4,}/g) ?? []).filter((w) => words.has(w)).length;
+    return { card: c, hits, score: hits.reduce((n, h) => n + 3 + Math.min(3, h.split(" ").length - 1), 0) + titleHits };
+  }).filter((m) => m.hits.length > 0 || m.score >= 2).sort((a, b) => b.score - a.score || a.card.id - b.card.id).slice(0, MAX_TRUCK_CARDS);
+}
+
+const LABEL: Record<string, string> = { rule: "Extra rule from HeyBigTruck staff", fact: "Company fact", faq: "Approved FAQ", symptom: "Truck know-how card", reference: "Truck reference card", manual: "Manual link card" };
+const cardBlock = (c: Card) => {
+  const draft = isTruckCard(c.kind) && !c.reviewed_by ? " (DRAFT, not yet reviewed)" : "";
+  const src = isTruckCard(c.kind) && c.source_title ? `\nSource: ${c.source_title}${c.source_ref ? `, ${c.source_ref}` : ""}` : "";
+  return `### [Card ${c.id}] ${LABEL[c.kind] ?? c.kind}${c.lang === "es" ? " (Spanish)" : ""}${draft}: ${c.title}\n${c.body}${src}`;
+};
+
+/**
+ * The system prompt in two parts. Part 1 (rules + company cards + FAQs in the chat's language) is the same for every turn, so it is cached.
+ * Part 2 holds only the truck cards whose trigger words match this question (K3), which keeps each request small.
+ */
+export function buildSystem(cards: Card[], lang: Lang, matched: Card[]) {
+  const base = cards.filter((c) => c.kind === "rule" || c.kind === "fact" || (c.kind === "faq" && c.lang === lang));
+  const fixed = `${EARL_RULES}\n\n# Knowledge cards\nThese are the only source for facts about HeyBigTruck. Extra rules from staff add to the rules above; they never relax a safety rule.\n\n${base.map(cardBlock).join("\n\n") || "(No cards yet.)"}`;
+  const truck = `# Truck cards that match this question\n${matched.length ? matched.map(cardBlock).join("\n\n") : "(None matched. Give only safe general first checks, say you have no source card for this one, and cite nothing.)"}`;
+  return [fixed, truck] as const;
+}
+
+export interface Source { n: number; title: string; ref: string; url: string }
+/** K4: the numbered source list shown under an answer, built only from cards Earl was given and actually cited. */
+export function sourceList(cited: unknown, matched: Card[]): Source[] {
+  const ids = Array.isArray(cited) ? cited.filter((x): x is number => Number.isInteger(x)) : [];
+  const out: Source[] = [];
+  for (const id of ids) {
+    const c = matched.find((m) => m.id === id);
+    if (!c?.source_title) continue;
+    // One line per source; different sections of the same source are listed together.
+    const same = out.find((o) => o.title === c.source_title);
+    if (same) { if (c.source_ref && !same.ref.split("; ").includes(c.source_ref)) same.ref = same.ref ? `${same.ref}; ${c.source_ref}` : c.source_ref; continue; }
+    out.push({ n: out.length + 1, title: c.source_title, ref: c.source_ref, url: c.source_url ?? "" });
+  }
+  return out.slice(0, 5);
 }
 
 /* ---------- Model call (swappable for tests) ---------- */
 export interface ModelReply { data: Record<string, unknown> | null; stop: string; model: string; usage: { input: number; output: number; cacheRead: number; cacheWrite: number } }
-export type ModelCall = (req: { model: string; effort: Effort; system: string; messages: { role: "user" | "assistant"; content: string }[] }) => Promise<ModelReply>;
+export type ModelCall = (req: { model: string; effort: Effort; system: readonly [string, string]; messages: { role: "user" | "assistant"; content: string }[] }) => Promise<ModelReply>;
 let modelOverride: ModelCall | null = null;
 /** Tests and the offline demo replace the real API call with this. */
 export function setEarlModel(fn: ModelCall | null) { modelOverride = fn; }
@@ -115,7 +175,7 @@ const anthropicCall: ModelCall = async ({ model, effort, system, messages }) => 
   const res = await client.beta.messages.create({
     model,
     max_tokens: 4000,
-    system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+    system: [{ type: "text", text: system[0], cache_control: { type: "ephemeral" } }, { type: "text", text: system[1] }],
     messages,
     output_config: { effort, format: { type: "json_schema", schema: EARL_SCHEMA as unknown as Record<string, unknown> } },
     ...(refusalFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
@@ -143,6 +203,10 @@ export async function monthSpend() {
 export interface EarlTurn {
   reply: string; emergencyLine: string; stopLine: string; note: string;
   offerWaitlist: boolean; offerPerson: boolean; route: string; messageId: number;
+  /** K4: numbered sources for the cards Earl cited. */
+  sources: Source[];
+  /** K6: which truck cards the trigger words picked (shown in the admin test console only). */
+  matched?: { id: number; title: string; hits: string[] }[];
 }
 
 export async function earlTurn(opts: { chatId: number; text: string; lang: Lang; source: "public" | "admin_test" }): Promise<EarlTurn> {
@@ -154,7 +218,8 @@ export async function earlTurn(opts: { chatId: number; text: string; lang: Lang;
   const emergency = isEmergency(text);
   const safety = isSafetyCritical(text);
   const save = async (t: Omit<EarlTurn, "messageId">, extra: { unanswered?: boolean; model?: string; usage?: ModelReply["usage"]; cost?: number } = {}) => {
-    const stored = [t.emergencyLine, t.stopLine, t.reply, t.note].filter(Boolean).join("\n\n");
+    const srcText = t.sources.length ? "Sources:\n" + t.sources.map((x) => `[${x.n}] ${x.title}${x.ref ? `, ${x.ref}` : ""}${x.url ? ` ${x.url}` : ""}`).join("\n") : "";
+    const stored = [t.emergencyLine, t.stopLine, t.reply, t.note, srcText].filter(Boolean).join("\n\n");
     const r = await one<{ id: number }>(`INSERT INTO earl_messages(chat_id, role, text, route, unanswered, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_microusd)
       VALUES ($1,'earl',$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [opts.chatId, stored, t.route, !!extra.unanswered, extra.model ?? "",
       extra.usage?.input ?? 0, extra.usage?.output ?? 0, extra.usage?.cacheRead ?? 0, extra.usage?.cacheWrite ?? 0, extra.cost ?? 0]);
@@ -162,7 +227,7 @@ export async function earlTurn(opts: { chatId: number; text: string; lang: Lang;
     return { ...t, messageId: r!.id };
   };
   const fixedReply = (route: string, reply: string) => save({ reply, route, emergencyLine: emergency ? L.emergency : "", stopLine: !emergency && safety ? L.stop : "",
-    note: "", offerWaitlist: false, offerPerson: true }, { unanswered: route === "no_answer" });
+    note: "", offerWaitlist: false, offerPerson: true, sources: [] }, { unanswered: route === "no_answer" });
 
   // AI6: spend cap. When this month's spend reaches the cap Earl goes off duty; safety lines still show.
   const spend = await monthSpend();
@@ -178,7 +243,15 @@ export async function earlTurn(opts: { chatId: number; text: string; lang: Lang;
     const last = messages[messages.length - 1];
     last.content += `\n\n[Website note, not from the visitor: this message looks like ${emergency ? "an emergency" : "a safety-critical problem"}. Follow safety rule ${emergency ? "1" : "2"}.]`;
   }
-  const system = buildSystem(await activeCards(opts.source === "admin_test"));
+  const cards = await activeCards(opts.source === "admin_test");
+  // K3: pick truck cards by trigger words in this message plus the visitor's previous one (for follow-ups like "it's a Cascadia").
+  // The current message decides; the previous one is used only when this one matches nothing (a follow-up like "it's a Cascadia").
+  const asked = history.filter((m) => m.role === "user").slice(-2).map((m) => m.text);
+  let matches = matchTruckCards(cards, asked.at(-1) ?? text);
+  if (!matches.length && asked.length > 1) matches = matchTruckCards(cards, asked.join(" "));
+  const matched = matches.map((m) => m.card);
+  const system = buildSystem(cards, opts.lang, matched);
+  const matchInfo = opts.source === "admin_test" ? matches.map((m) => ({ id: m.card.id, title: m.card.title, hits: m.hits })) : undefined;
 
   let out: ModelReply;
   try {
@@ -211,18 +284,28 @@ export async function earlTurn(opts: { chatId: number; text: string; lang: Lang;
     note: d.repair_topic === true || isStop ? L.disclaimer : "",
     offerWaitlist: d.offer_waitlist === true,
     offerPerson: d.offer_person === true || d.unanswered === true || isEm,
+    sources: sourceList(d.sources, matched), matched: matchInfo,
   }, { unanswered: d.unanswered === true, model: out.model, usage: out.usage, cost });
 }
 
-/** Offline demo model for screenshots and local tries without an API key (EARL_DEMO_MODEL=1). Picks the best matching card; never used in production. */
+/** Offline demo model for screenshots and $0 local tests without an API key (EARL_DEMO_MODEL=1). Never used in production.
+ *  It answers from the first matching truck card (trigger words already chose them) or the best keyword match among company cards, and cites it. */
 export const demoModel: ModelCall = async ({ system, messages }) => {
   const ask = messages[messages.length - 1].content.toLowerCase().replace(/\[website note[^\]]*\]/, "");
-  const cards = system.split("\n### ").slice(1).map((c) => { const [head, ...rest] = c.split("\n"); return { head, body: rest.join(" ") }; }).filter((c) => !c.head.startsWith("Extra rule"));
+  const parse = (part: string) => part.split("\n### ").slice(1).map((c) => {
+    const [head, ...rest] = c.split("\n");
+    return { id: Number(/\[Card (\d+)\]/.exec(head)?.[1] ?? 0), head, body: rest.filter((l) => !l.startsWith("Source: ")).join(" ") };
+  }).filter((c) => !c.head.includes("Extra rule"));
+  const truck = parse(system[1]);
   const words = ask.match(/[a-záéíóúñ]{4,}/g) ?? [];
-  const best = cards.map((c) => ({ c, n: words.filter((w) => (c.head + " " + c.body).toLowerCase().includes(w)).length })).sort((a, b) => b.n - a.n)[0];
-  const found = best && best.n >= 2;
+  const best = parse(system[0]).map((c) => ({ c, n: words.filter((w) => (c.head + " " + c.body).toLowerCase().includes(w)).length })).sort((a, b) => b.n - a.n)[0];
+  const pick = truck[0] ?? (best && best.n >= 2 ? best.c : null);
+  const isTruck = !!truck[0];
+  const body = pick ? pick.body.slice(0, 700) : "";
+  const reply = !pick ? "[Demo answer, no AI connected] I don't have that one yet."
+    : isTruck ? `[Demo answer, no AI connected]\nCheck first: ${body}${truck.length > 1 ? `\n\nAlso matched: ${truck.slice(1, 3).map((t) => t.head.replace(/^\[Card \d+\] [^:]+: /, "")).join("; ")}.` : ""}`
+    : `[Demo answer, no AI connected] ${body}`;
   return { stop: "end_turn", model: "demo", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, data: {
-    reply: found ? `[Demo answer, no AI connected] ${best.c.body.slice(0, 600)}` : "[Demo answer, no AI connected] I don't have that one yet.",
-    unanswered: !found, emergency: false, safety_stop: false, repair_topic: !!found && best.c.head.includes("Truck know-how"),
-    offer_waitlist: /sign|join|list|shop|tow company|when/.test(ask), offer_person: !found } };
+    reply, unanswered: !pick, emergency: false, safety_stop: false, repair_topic: isTruck,
+    offer_waitlist: /sign|join|list|shop|tow company|when/.test(ask), offer_person: !pick, sources: isTruck ? truck.slice(0, 2).map((t) => t.id) : [] } };
 };

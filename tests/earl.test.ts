@@ -29,7 +29,7 @@ let next: Reply | Error = {};
 let lastSystem = "";
 const neutral = (over: Reply = {}) => ({ reply: "Here's what I'd check.", unanswered: false, emergency: false, safety_stop: false, repair_topic: false, offer_waitlist: false, offer_person: false, ...over });
 const fake: import("../server/lib/earl.ts").ModelCall = async ({ system }) => {
-  lastSystem = system;
+  lastSystem = system.join("\n");
   if (next instanceof Error) throw next;
   return { data: neutral(next), stop: "end_turn", model: "claude-sonnet-5-5", usage: { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 } };
 };
@@ -141,17 +141,17 @@ test("monthly cap, per-visitor daily limit and AI errors fall back to a person",
 
 test("draft truck cards stay out of the public chat; the test console uses them; a reviewed card goes live and an edit sends it back", async () => {
   await setEarl({ enabled: true });
-  const card = await one("SELECT id, title, body FROM earl_cards WHERE slug='symptom-overheat'");
-  await chat({ message: "temp high" }, "10.5.0.1").expect(200);
+  const card = await one("SELECT id, title, body, source_id, source_ref, tags FROM earl_cards WHERE slug='symptom-overheat'");
+  await chat({ message: "engine running hot, coolant temp high" }, "10.5.0.1").expect(200);
   assert.ok(!lastSystem.includes(card.title), "draft not public");
   assert.ok(lastSystem.includes("What do you do with my information?"), "approved FAQs are");
   const ops = await admin("admin_role='owner'");
-  await ops.post("/api/admin/earl/test").set(H).send({ message: "temp high" }).expect(200);
+  await ops.post("/api/admin/earl/test").set(H).send({ message: "engine running hot, coolant temp high" }).expect(200);
   assert.ok(lastSystem.includes(card.title), "drafts in the test console");
   await ops.post(`/api/admin/earl/cards/${card.id}/review`).set(H).send({ reviewer: "J. Diesel, ASE T2" }).expect(200);
-  await chat({ message: "temp high" }, "10.5.0.2").expect(200);
+  await chat({ message: "engine running hot, coolant temp high" }, "10.5.0.2").expect(200);
   assert.ok(lastSystem.includes(card.title), "reviewed card is public");
-  await ops.put(`/api/admin/earl/cards/${card.id}`).set(H).send({ kind: "symptom", title: card.title, body: card.body + " Extra.", lang: "en", active: true }).expect(200);
+  await ops.put(`/api/admin/earl/cards/${card.id}`).set(H).send({ kind: "symptom", title: card.title, body: card.body + " Extra.", lang: "en", active: true, source_id: card.source_id, source_ref: card.source_ref, tags: card.tags }).expect(200);
   assert.equal((await one("SELECT reviewed_by FROM earl_cards WHERE id=$1", [card.id])).reviewed_by, "");
   const log = await ops.get("/api/admin/earl/log").expect(200);
   assert.deepEqual(log.body.slice(0, 2).map((l: any) => l.action), ["edit", "mechanic_reviewed"]);
@@ -195,4 +195,71 @@ test("chats are deleted after 90 days (AI9)", async () => {
 test("detectors: common non-emergency phrasings don't trigger a 911 line", () => {
   for (const t of ["My engine won't fire up in the cold", "Misfire on cylinder 3", "Where's the fire extinguisher kept?", "Truck accidentally left in gear"]) assert.equal(earl.isEmergency(t), false, t);
   for (const t of ["We crashed into the barrier", "There are flames under the hood", "I'm stuck on the interstate in the right lane"]) assert.equal(earl.isEmergency(t), true, t);
+});
+
+/* ----- K1-K8: sources, trigger words, citations ----- */
+test("K3: trigger words pick only the matching truck cards (make, symptom, Spanish)", async () => {
+  const cards = await earl.activeCards(true);
+  const titles = (t: string) => earl.matchTruckCards(cards, t).map((m) => m.card.title);
+  assert.ok(titles("Steer tires look bald, how much tread do I need?").includes("Minimum tire tread depth"));
+  assert.ok(titles("My Cascadia has a DEF warning").some((t) => t === "Freightliner manuals"), "make -> manual link card");
+  assert.ok(titles("My Cascadia has a DEF warning").some((t) => /DEF warnings/.test(t)));
+  assert.ok(titles("¿Dónde pongo los triángulos?").length > 0, "accents ignored");
+  assert.ok(titles("Where do I put my triangles on a divided highway").includes("Where to place warning triangles"));
+  assert.equal(titles("what is the weather like").length, 0);
+  assert.ok(earl.matchTruckCards(cards, "low air buzzer and the abs light, and the brakes smell hot").length <= earl.MAX_TRUCK_CARDS);
+  const all = await earl.activeCards(false);
+  assert.equal(earl.matchTruckCards(all, "steer tire tread depth").length, 0, "unreviewed truck cards are not public");
+});
+
+test("K2/K4: Earl cites cards by number, the server builds the source list, and made-up or company cards are never cited", async () => {
+  await setEarl({ enabled: true });
+  const tread = await one("SELECT id FROM earl_cards WHERE slug='ref-tread-depth'");
+  const fact = await one("SELECT id FROM earl_cards WHERE slug='fact-what'");
+  const ops = await admin("admin_role='owner'");
+  next = { reply: "Check first: measure the steer tires.", repair_topic: true, sources: [tread.id, tread.id, fact.id, 999999] } as Reply;
+  const r = await ops.post("/api/admin/earl/test").set(H).send({ message: "How much tread do steer tires need?" }).expect(200);
+  assert.deepEqual(r.body.turn.sources, [{ n: 1, title: "49 CFR 393.75, Tires", ref: "49 CFR 393.75(b)-(c)", url: "https://www.ecfr.gov/current/title-49/part-393/section-393.75" }]);
+  assert.ok(r.body.turn.matched.some((m: any) => m.id === tread.id && m.hits.includes("tread")), "console shows which cards matched and why");
+  assert.match(lastSystem, /\[Card \d+\] Truck reference card \(DRAFT, not yet reviewed\): Minimum tire tread depth/);
+  assert.match(lastSystem, /Source: 49 CFR 393.75, Tires, 49 CFR 393.75\(b\)-\(c\)/);
+  const saved = await one("SELECT text FROM earl_messages WHERE role='earl' ORDER BY id DESC LIMIT 1");
+  assert.match(saved.text, /Sources:\n\[1\] 49 CFR 393.75, Tires/);
+  // The public chat never sees draft cards, so it can't cite them either.
+  const p = await chat({ message: "How much tread do steer tires need?" }, "10.9.0.1").expect(200);
+  assert.deepEqual(p.body.turn.sources, []);
+  assert.equal(p.body.turn.matched, undefined, "match details stay in the admin console");
+});
+
+test("K1/K2: the source list is in Admin; truck cards need a source and trigger words; do-not-use sources can't be cited", async () => {
+  const ops = await admin("admin_role='owner'");
+  const src = (await ops.get("/api/admin/earl/sources").expect(200)).body;
+  assert.ok(src.length >= 30);
+  assert.ok(src.every((s: any) => s.tier !== "A" || s.url.startsWith("https://")));
+  const tierC = src.find((s: any) => s.tier === "C");
+  const tierA = src.find((s: any) => s.slug === "cfr-393-75");
+  const base = { kind: "reference", title: "Test card", body: "A test card body.", lang: "en", active: true };
+  await ops.post("/api/admin/earl/cards").set(H).send({ ...base, tags: ["test"] }).expect(400);
+  await ops.post("/api/admin/earl/cards").set(H).send({ ...base, source_id: tierA.id }).expect(400);
+  await ops.post("/api/admin/earl/cards").set(H).send({ ...base, source_id: tierC.id, tags: ["test"] }).expect(400);
+  const c = await ops.post("/api/admin/earl/cards").set(H).send({ ...base, source_id: tierA.id, source_ref: "393.75(b)", tags: ["Test Word"] }).expect(201);
+  assert.deepEqual(c.body.tags, ["test word"]);
+  await ops.put(`/api/admin/earl/sources/${tierA.id}`).set(H).send({ tier: "A", title: tierA.title, url: "http://insecure.example" }).expect(400);
+  await q("DELETE FROM earl_cards WHERE id=$1", [c.body.id]);
+});
+
+test("K6: the $0 demo model answers from the matching card and cites it", async () => {
+  await setEarl({ enabled: true });
+  earl.setEarlModel(earl.demoModel);
+  const ops = await admin("admin_role='owner'");
+  const r = await ops.post("/api/admin/earl/test").set(H).send({ message: "Where do I put triangles on a divided highway?" }).expect(200);
+  assert.match(r.body.turn.reply, /Demo answer/);
+  assert.ok(r.body.turn.sources.some((s: any) => /392.22/.test(s.title)));
+  assert.equal(r.body.turn.sources.filter((s: any) => /392.22/.test(s.title)).length, 1, "one line per source, sections combined");
+  // A new question in the same chat is matched on its own words, not the previous topic.
+  const r2 = await ops.post("/api/admin/earl/test").set(H).send({ token: r.body.token, message: "My Cascadia has a DEF warning" }).expect(200);
+  assert.ok(!r2.body.turn.matched.some((m: any) => /triangle/i.test(m.title)));
+  // A follow-up with no trigger words of its own falls back to the previous message.
+  const r3 = await ops.post("/api/admin/earl/test").set(H).send({ token: r.body.token, message: "and then what?" }).expect(200);
+  assert.ok(r3.body.turn.matched.some((m: any) => /DEF/.test(m.title)));
 });

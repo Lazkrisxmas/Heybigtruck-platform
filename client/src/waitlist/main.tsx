@@ -269,16 +269,17 @@ function Tabs({ value, onChange, a, b, label, small }: { value: Side; onChange: 
 const EARL = {
   en: { open: "Ask Big Earl", sub: "AI helper", title: "Big Earl", ai: "AI assistant · not a person or a licensed mechanic", close: "Close chat",
     notice: "Big Earl is an AI helper. He answers questions about HeyBigTruck and gives safe first checks for truck problems. Chats are saved for 90 days to improve answers. Don't share card numbers or passwords.",
-    privacy: "Privacy Notice", start: "Start chat", hello: "Hey, I'm Big Earl, an AI helper for HeyBigTruck. Ask me about the app, or tell me what your truck is doing. If you're in danger or blocking traffic, call 911 first.",
+    privacy: "Privacy Notice", sources: "Sources", start: "Start chat", hello: "Hey, I'm Big Earl, an AI helper for HeyBigTruck. Ask me about the app, or tell me what your truck is doing. If you're in danger or blocking traffic, call 911 first.",
     placeholder: "Type your question", send: "Send", busy: "Earl is typing…", person: "Talk to a person", unhelpful: "Not helpful", thanks: "Thanks. Staff will look at this answer.",
     join: "Join the waitlist", joined: "You're on the list.", already: "You're already on the list.", tryAgain: "Something went wrong. Try again." },
   es: { open: "Pregúntele a Big Earl", sub: "Asistente de IA", title: "Big Earl", ai: "Asistente de IA · no es una persona ni un mecánico certificado", close: "Cerrar chat",
     notice: "Big Earl es un asistente de inteligencia artificial. Responde preguntas sobre HeyBigTruck y da revisiones básicas y seguras para problemas del camión. Los chats se guardan 90 días para mejorar las respuestas. No comparta números de tarjeta ni contraseñas.",
-    privacy: "Aviso de Privacidad", start: "Empezar chat", hello: "Hola, soy Big Earl, asistente de IA de HeyBigTruck. Pregúnteme sobre la app o cuénteme qué hace su camión. Si está en peligro o bloqueando el tráfico, llame primero al 911.",
+    privacy: "Aviso de Privacidad", sources: "Fuentes", start: "Empezar chat", hello: "Hola, soy Big Earl, asistente de IA de HeyBigTruck. Pregúnteme sobre la app o cuénteme qué hace su camión. Si está en peligro o bloqueando el tráfico, llame primero al 911.",
     placeholder: "Escriba su pregunta", send: "Enviar", busy: "Earl está escribiendo…", person: "Hablar con una persona", unhelpful: "No me ayudó", thanks: "Gracias. El equipo revisará esta respuesta.",
     join: "Unirme a la lista", joined: "Ya está en la lista.", already: "Ya está en la lista.", tryAgain: "Algo salió mal. Intente de nuevo." },
 };
-interface EarlTurnView { reply: string; emergencyLine: string; stopLine: string; note: string; offerWaitlist: boolean; offerPerson: boolean; messageId: number }
+interface EarlTurnView { reply: string; emergencyLine: string; stopLine: string; note: string; offerWaitlist: boolean; offerPerson: boolean; messageId: number;
+  sources?: { n: number; title: string; ref: string; url: string }[] }
 type EarlMsg = { who: "me"; text: string } | { who: "earl"; turn: EarlTurnView; flagged?: boolean };
 const EARL_KEY = "hbt_earl";
 
@@ -353,6 +354,8 @@ function Earl({ c, lang, me, onJoined, onPerson }: { c: Copy; lang: Lang; me: Me
               {m.turn.stopLine && <p className="earl-stop" role="alert">{m.turn.stopLine}</p>}
               {m.turn.reply.split(/\n{2,}/).map((para, k) => <p key={k}>{para}</p>)}
               {m.turn.note && <p className="earl-note">{m.turn.note}</p>}
+              {!!m.turn.sources?.length && <div className="earl-sources"><span>{t.sources}</span>
+                <ol>{m.turn.sources.map((x) => <li key={x.n}>{x.url ? <a href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a> : x.title}{x.ref ? `, ${x.ref}` : ""}</li>)}</ol></div>}
               <div className="earl-actions">
                 {m.turn.offerWaitlist && !me && <button type="button" className="cta small" onClick={() => setJoinOpen(true)}>{t.join}</button>}
                 <button type="button" className="earl-link" onClick={() => person(i)}>{t.person}</button>

@@ -49,7 +49,7 @@ earlPublic.post("/chat", chatLimit, h(async (req, res) => {
       count(*) FILTER (WHERE m.chat_id=$2)::int c
     FROM earl_messages m JOIN earl_chats c ON c.id=m.chat_id WHERE m.role='user' AND c.source='public' AND (c.ip_hash=$1 OR m.chat_id=$2)`, [ipHash(req), chat.id]);
   if ((used?.n ?? 0) >= s.daily_messages_per_visitor || (used?.c ?? 0) >= MAX_TURNS_PER_CHAT) {
-    return res.json({ token: chat.token, turn: { reply: FIXED_LINES[b.lang].tooMany, emergencyLine: "", stopLine: "", note: "", offerWaitlist: false, offerPerson: true, route: "limit", messageId: 0 } });
+    return res.json({ token: chat.token, turn: { reply: FIXED_LINES[b.lang].tooMany, emergencyLine: "", stopLine: "", note: "", offerWaitlist: false, offerPerson: true, route: "limit", messageId: 0, sources: [] } });
   }
   const turn = await earlTurn({ chatId: chat.id, text: b.message, lang: b.lang, source: "public" });
   res.set("Cache-Control", "no-store");
@@ -84,8 +84,8 @@ earlAdmin.get("/overview", h(async (_req, res) => {
   const review = await one(`SELECT count(*)::int n FROM earl_messages WHERE (unanswered OR unhelpful) AND NOT reviewed`);
   const routes = await q(`SELECT route, count(*)::int n FROM earl_messages m JOIN earl_chats c ON c.id=m.chat_id
       WHERE m.role='earl' AND c.source='public' AND m.created_at > now() - interval '30 days' GROUP BY route ORDER BY n DESC`);
-  const cards = await one(`SELECT count(*) FILTER (WHERE active)::int active, count(*) FILTER (WHERE kind='symptom' AND active AND reviewed_by='')::int drafts,
-      count(*) FILTER (WHERE kind='symptom' AND active AND reviewed_by<>'')::int reviewed FROM earl_cards`);
+  const cards = await one(`SELECT count(*) FILTER (WHERE active)::int active, count(*) FILTER (WHERE kind IN ('symptom','reference','manual') AND active AND reviewed_by='')::int drafts,
+      count(*) FILTER (WHERE kind IN ('symptom','reference','manual') AND active AND reviewed_by<>'')::int reviewed FROM earl_cards`);
   res.json({ settings: s, models: MODELS, apiKey: hasApiKey(), spend: await monthSpend(), stats, toReview: review?.n ?? 0, routes, cards });
 }));
 
@@ -101,19 +101,35 @@ earlAdmin.put("/settings", requireAdminRole(), h(async (req, res) => {
 }));
 
 earlAdmin.get("/cards", h(async (_req, res) => {
-  res.json(await q(`SELECT c.id, c.kind, c.title, c.body, c.lang, c.active, c.reviewed_by, c.reviewed_at, c.updated_at, u.name AS updated_by_name
-    FROM earl_cards c LEFT JOIN users u ON u.id=c.updated_by ORDER BY CASE c.kind WHEN 'rule' THEN 0 WHEN 'fact' THEN 1 WHEN 'faq' THEN 2 ELSE 3 END, c.lang, c.id`));
+  res.json(await q(`SELECT c.id, c.kind, c.title, c.body, c.lang, c.active, c.reviewed_by, c.reviewed_at, c.updated_at, c.tags, c.source_id, c.source_ref,
+      s.title AS source_title, s.tier AS source_tier, u.name AS updated_by_name
+    FROM earl_cards c LEFT JOIN users u ON u.id=c.updated_by LEFT JOIN earl_sources s ON s.id=c.source_id
+    ORDER BY CASE c.kind WHEN 'rule' THEN 0 WHEN 'fact' THEN 1 WHEN 'faq' THEN 2 ELSE 3 END, c.lang, c.id`));
 }));
 
-const cardBody = z.object({ kind: z.enum(["rule", "fact", "faq", "symptom"]), title: z.string().trim().min(3).max(160), body: z.string().trim().min(10).max(3000),
-  lang: z.enum(["en", "es"]).default("en"), active: z.boolean().default(true) }).strict();
-const snap = (r: any) => r && { kind: r.kind, title: r.title, body: r.body, lang: r.lang, active: r.active, reviewed_by: r.reviewed_by };
+const TRUCK = ["symptom", "reference", "manual"];
+const cardBody = z.object({ kind: z.enum(["rule", "fact", "faq", "symptom", "reference", "manual"]), title: z.string().trim().min(3).max(160), body: z.string().trim().min(10).max(3000),
+  lang: z.enum(["en", "es"]).default("en"), active: z.boolean().default(true),
+  // K2/K3: truck cards carry a source (and section or page) and trigger words.
+  source_id: z.number().int().positive().nullable().default(null), source_ref: z.string().trim().max(200).default(""),
+  tags: z.array(z.string().trim().toLowerCase().min(2).max(40)).max(40).default([]) }).strict()
+  .refine((b) => !TRUCK.includes(b.kind) || b.source_id, { message: "A truck card needs a source. Pick one from the source list.", path: ["source_id"] })
+  .refine((b) => !TRUCK.includes(b.kind) || b.tags.length > 0, { message: "Add at least one trigger word so Earl can find this card.", path: ["tags"] });
+const snap = (r: any) => r && { kind: r.kind, title: r.title, body: r.body, lang: r.lang, active: r.active, reviewed_by: r.reviewed_by, source_id: r.source_id, source_ref: r.source_ref, tags: r.tags };
+async function usableSource(id: number | null) {
+  if (!id) return;
+  const s = await one("SELECT tier FROM earl_sources WHERE id=$1 AND active", [id]);
+  if (!s) throw new HttpError(400, "That source doesn't exist.", "validation");
+  if (s.tier === "C") throw new HttpError(400, "That source is on the do-not-use list.", "validation");
+}
 const logCard = (cardId: number, userId: number, action: string, before: unknown, after: unknown) =>
   q("INSERT INTO earl_card_log(card_id,user_id,action,before,after) VALUES ($1,$2,$3,$4,$5)", [cardId, userId, action, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null]);
 
 earlAdmin.post("/cards", h(async (req, res) => {
   const b = parse(cardBody, req.body);
-  const r = await one(`INSERT INTO earl_cards(kind,title,body,lang,active,updated_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [b.kind, b.title, b.body, b.lang, b.active, req.user!.id]);
+  await usableSource(b.source_id);
+  const r = await one(`INSERT INTO earl_cards(kind,title,body,lang,active,updated_by,source_id,source_ref,tags) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [b.kind, b.title, b.body, b.lang, b.active, req.user!.id, b.source_id, b.source_ref, b.tags]);
   await logCard(r.id, req.user!.id, "create", null, snap(r));
   res.status(201).json(r);
 }));
@@ -121,13 +137,15 @@ earlAdmin.post("/cards", h(async (req, res) => {
 earlAdmin.put("/cards/:id", h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
   const b = parse(cardBody, req.body);
+  await usableSource(b.source_id);
   const before = await one("SELECT * FROM earl_cards WHERE id=$1", [id]);
   if (!before) throw notFound();
-  // A mechanic's review covers the text they read: changing a truck card's wording sends it back for review.
-  const textChanged = before.title !== b.title || before.body !== b.body || before.kind !== b.kind;
-  const r = await one(`UPDATE earl_cards SET kind=$1, title=$2, body=$3, lang=$4, active=$5, updated_by=$6, updated_at=now(),
-      reviewed_by=CASE WHEN $7 AND $1='symptom' THEN '' ELSE reviewed_by END, reviewed_at=CASE WHEN $7 AND $1='symptom' THEN NULL ELSE reviewed_at END
-    WHERE id=$8 RETURNING *`, [b.kind, b.title, b.body, b.lang, b.active, req.user!.id, textChanged, id]);
+  // A review covers the text and source the reviewer read: changing a truck card's wording or source sends it back for review.
+  const textChanged = before.title !== b.title || before.body !== b.body || before.kind !== b.kind || before.source_id !== b.source_id || before.source_ref !== b.source_ref;
+  const r = await one(`UPDATE earl_cards SET kind=$1, title=$2, body=$3, lang=$4, active=$5, updated_by=$6, updated_at=now(), source_id=$9, source_ref=$10, tags=$11,
+      reviewed_by=CASE WHEN $7 AND $1 IN ('symptom','reference','manual') THEN '' ELSE reviewed_by END,
+      reviewed_at=CASE WHEN $7 AND $1 IN ('symptom','reference','manual') THEN NULL ELSE reviewed_at END
+    WHERE id=$8 RETURNING *`, [b.kind, b.title, b.body, b.lang, b.active, req.user!.id, textChanged, id, b.source_id, b.source_ref, b.tags]);
   await logCard(id, req.user!.id, "edit", snap(before), snap(r));
   res.json(r);
 }));
@@ -135,11 +153,37 @@ earlAdmin.put("/cards/:id", h(async (req, res) => {
 earlAdmin.post("/cards/:id/review", requireAdminRole("operations"), h(async (req, res) => {
   const id = parse(z.coerce.number().int().positive(), req.params.id);
   const b = parse(z.object({ reviewer: z.string().trim().max(120) }).strict(), req.body);
-  const before = await one("SELECT * FROM earl_cards WHERE id=$1 AND kind='symptom'", [id]);
+  const before = await one("SELECT * FROM earl_cards WHERE id=$1 AND kind IN ('symptom','reference','manual')", [id]);
   if (!before) throw notFound();
   const r = await one(`UPDATE earl_cards SET reviewed_by=$1, reviewed_at=CASE WHEN $1='' THEN NULL ELSE now() END, updated_by=$2, updated_at=now() WHERE id=$3 RETURNING *`,
     [b.reviewer, req.user!.id, id]);
   await logCard(id, req.user!.id, b.reviewer ? "mechanic_reviewed" : "review_removed", snap(before), snap(r));
+  res.json(r);
+}));
+
+/* K1: the source list. Staff add, fix or retire sources; Tier C ones can't be cited. */
+earlAdmin.get("/sources", h(async (_req, res) => {
+  res.json(await q(`SELECT s.*, (SELECT count(*)::int FROM earl_cards c WHERE c.source_id=s.id) AS cards FROM earl_sources s ORDER BY tier, id`));
+}));
+const sourceBody = z.object({ tier: z.enum(["A", "B", "C"]), title: z.string().trim().min(3).max(300), publisher: z.string().trim().max(160).default(""),
+  url: z.union([z.literal(""), z.string().trim().url().max(500).refine((u) => u.startsWith("https://"), "Use an https:// link")]).default(""),
+  topics: z.string().trim().max(500).default(""), note: z.string().trim().max(500).default(""),
+  link_status: z.enum(["checked", "found", "broken"]).default("found"), active: z.boolean().default(true) }).strict();
+earlAdmin.post("/sources", h(async (req, res) => {
+  const b = parse(sourceBody, req.body);
+  const r = await one(`INSERT INTO earl_sources(tier,title,publisher,url,topics,note,link_status,checked_on,active) VALUES ($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7='checked' THEN current_date END,$8) RETURNING *`,
+    [b.tier, b.title, b.publisher, b.url, b.topics, b.note, b.link_status, b.active]);
+  await audit(req.user!.id, "earl.source.create", "earl_source", { id: r.id, title: b.title });
+  res.status(201).json(r);
+}));
+earlAdmin.put("/sources/:id", h(async (req, res) => {
+  const id = parse(z.coerce.number().int().positive(), req.params.id);
+  const b = parse(sourceBody, req.body);
+  const r = await one(`UPDATE earl_sources SET tier=$1,title=$2,publisher=$3,url=$4,topics=$5,note=$6,link_status=$7,active=$8,updated_at=now(),
+      checked_on=CASE WHEN $7='checked' AND link_status<>'checked' THEN current_date ELSE checked_on END WHERE id=$9 RETURNING *`,
+    [b.tier, b.title, b.publisher, b.url, b.topics, b.note, b.link_status, b.active, id]);
+  if (!r) throw notFound();
+  await audit(req.user!.id, "earl.source.edit", "earl_source", { id, title: b.title });
   res.json(r);
 }));
 

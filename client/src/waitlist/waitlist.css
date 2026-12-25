@@ -244,3 +244,10 @@ legend { font-weight: 600; font-size: .92rem; margin-bottom: .4rem; padding: 0; 
   .earl-fab span:last-child { display: none; }
   .earl { right: 0; left: 0; bottom: 0; width: 100%; height: 100dvh; border-radius: 0; }
 }
+
+/* K4: numbered sources under an Earl answer; answer lines keep their line breaks (Check first / Likely causes / Stop and call...). */
+.earl-from p{white-space:pre-line}
+.earl-sources{font-size:.78rem;color:var(--muted,#5b6472);border-top:1px solid rgba(0,0,0,.08);margin-top:.4rem;padding-top:.35rem}
+.earl-sources span{font-weight:700}
+.earl-sources ol{margin:.2rem 0 0;padding-left:1.2rem}
+.earl-sources a{color:inherit;text-decoration:underline;word-break:break-word}
