@@ -159,6 +159,19 @@ export function PrivacyPolicy() {
         </ul>
       </Section>
 
+      <Section title="Big Earl, the AI chat on our website">
+        <p style={{ margin: ".25rem 0" }}>Our website may offer "Big Earl", a chat helper run by artificial intelligence (AI). Big Earl is not a person and not a licensed mechanic. This section applies to chats with him.</p>
+        <ul style={ul}>
+          <li><b>Notice:</b> we tell you that chats are saved before your first message, and the chat is labeled as AI.</li>
+          <li><b>What we collect:</b> the messages you type and Big Earl's answers, the language, whether you marked an answer "Not helpful", and whether the chat led to a waitlist sign-up or a question for our staff. We do not ask for your name or contact details in the chat. To limit misuse we keep a one-way hashed form of your internet address. Before saving a message or sending it to the AI service, we automatically remove anything that looks like a payment card number or Social Security number. Please do not share card numbers, passwords or other sensitive details in the chat.</li>
+          <li><b>Why:</b> to answer your question, and to review answers Big Earl could not give or that were marked unhelpful so we can improve his knowledge.</li>
+          <li><b>AI service:</b> your messages are sent to our AI provider, Anthropic, which processes them for us, under its commercial terms, to write the answer.</li>
+          <li><b>Sharing:</b> we do not sell chats or use them for advertising, and the chat has no advertising trackers.</li>
+          <li><b>How long we keep it:</b> chats are deleted automatically after 90 days.</li>
+          <li><b>Your choices:</b> you can close the chat at any time. To ask us to delete a chat sooner, contact {brand.supportEmail} and tell us roughly when you chatted.</li>
+        </ul>
+      </Section>
+
       <Section title="Children">
         <p style={{ margin: ".25rem 0" }}>{brand.name} is intended for adults who operate or drive commercial vehicles. It is not directed to anyone under 18.</p>
       </Section>

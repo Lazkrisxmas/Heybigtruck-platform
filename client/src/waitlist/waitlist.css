@@ -203,3 +203,51 @@ legend { font-weight: 600; font-size: .92rem; margin-bottom: .4rem; padding: 0; 
 @media (min-width: 701px) { .foot { padding-bottom: 2.2rem; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 .ask .grid2 { grid-template-columns: 1fr; }
+
+/* ---------- Big Earl, AI helper (AI12: landing page only) ---------- */
+.earl-fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 45; display: flex; align-items: center; gap: .6rem;
+  background: var(--navy); color: #fff; border: 0; border-radius: 999px; padding: .55rem 1.1rem .55rem .55rem; font: inherit; cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+.earl-fab span:last-child { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.earl-fab small { font-size: .72rem; color: #C9D1E0; }
+.earl-fab:focus-visible, .earl-x:focus-visible, .earl-link:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+.earl-badge { width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--yellow); color: var(--navy); display: grid; place-items: center; font-weight: 800; font-size: 1.1rem; }
+.earl { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 60; width: min(400px, calc(100vw - 24px)); height: min(640px, calc(100dvh - 32px));
+  display: flex; flex-direction: column; background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.35); overflow: hidden; }
+.earl-head { display: flex; align-items: center; gap: .65rem; background: var(--navy); color: #fff; padding: .7rem .8rem; }
+.earl-head div { display: flex; flex-direction: column; line-height: 1.2; flex: 1; }
+.earl-head small { font-size: .74rem; color: #C9D1E0; }
+.earl-x { background: transparent; border: 0; color: #fff; font-size: 1.7rem; line-height: 1; width: 44px; height: 44px; cursor: pointer; border-radius: 8px; }
+.earl-body { flex: 1; overflow-y: auto; padding: .9rem; background: var(--bg); display: flex; flex-direction: column; gap: .6rem; }
+.earl-notice { background: #fff; border-radius: 12px; padding: 1rem; font-size: .92rem; }
+.earl-msg { max-width: 88%; border-radius: 14px; padding: .6rem .8rem; font-size: .93rem; }
+.earl-msg p { margin: 0 0 .5rem; } .earl-msg p:last-of-type { margin-bottom: 0; }
+.earl-from { background: #fff; align-self: flex-start; border-top-left-radius: 4px; }
+.earl-me { background: var(--navy); color: #fff; align-self: flex-end; border-top-right-radius: 4px; }
+.earl-alert { background: var(--bad); color: #fff; font-weight: 700; border-radius: 8px; padding: .5rem .6rem; }
+.earl-stop { background: #FDECEC; color: var(--bad); border-left: 4px solid var(--bad); font-weight: 600; border-radius: 6px; padding: .5rem .6rem; }
+.earl-note { font-size: .78rem; color: var(--steel); font-style: italic; }
+.earl-actions { display: flex; flex-wrap: wrap; gap: .3rem .9rem; align-items: center; margin-top: .55rem; }
+.earl-actions .cta.small { padding: .45rem .8rem; font-size: .8rem; }
+.earl-link { background: none; border: 0; padding: .35rem 0; min-height: 32px; font: inherit; font-size: .84rem; font-weight: 600; color: var(--link); cursor: pointer; text-decoration: underline; }
+.earl-link.muted { color: var(--steel); font-weight: 500; }
+.earl-join { background: #fff; border-radius: 12px; padding: .8rem; }
+.earl-join .grid2 { grid-template-columns: 1fr; }
+.earl-input { border-top: 1px solid var(--line); padding: .6rem; background: #fff; }
+.earl-input .row { display: flex; gap: .5rem; align-items: flex-end; }
+.earl-input textarea { flex: 1 1 auto; width: 100%; resize: none; font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 10px; padding: .55rem .65rem; }
+.earl-input .cta { width: auto; flex: none; padding: .7rem 1rem; }
+.earl-actions .cta { width: auto; min-height: 40px; }
+.earl-notice .cta { width: 100%; }
+.earl-input .err { margin: 0 0 .4rem; font-size: .85rem; }
+@media (max-width: 700px) {
+  .earl-fab { bottom: calc(84px + env(safe-area-inset-bottom)); padding: .5rem; }
+  .earl-fab span:last-child { display: none; }
+  .earl { right: 0; left: 0; bottom: 0; width: 100%; height: 100dvh; border-radius: 0; }
+}
+
+/* K4: numbered sources under an Earl answer; answer lines keep their line breaks (Check first / Likely causes / Stop and call...). */
+.earl-from p{white-space:pre-line}
+.earl-sources{font-size:.78rem;color:var(--muted,#5b6472);border-top:1px solid rgba(0,0,0,.08);margin-top:.4rem;padding-top:.35rem}
+.earl-sources span{font-weight:700}
+.earl-sources ol{margin:.2rem 0 0;padding-left:1.2rem}
+.earl-sources a{color:inherit;text-decoration:underline;word-break:break-word}

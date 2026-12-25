@@ -3,3 +3,4 @@ dist
 .env
 uploads
 uploads-test
+earl-eval-results/
